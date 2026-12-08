@@ -6,7 +6,9 @@ import WhiskerFlowCore
 
 /// First-run model download state for the setup screen.
 struct ModelDownloadStatus: Equatable {
-    /// Nil until a Parakeet preparation starts in this process.
+    /// The dictation model being prepared.
+    var engine: TranscriptionEngineKind = .defaultEngine
+    /// Nil until a model preparation starts in this process.
     var tracker: StagedDownloadProgress?
     var needsDownload = false
     var isCompiling = false

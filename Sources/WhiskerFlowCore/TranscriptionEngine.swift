@@ -2,22 +2,26 @@ import Foundation
 
 /// Which transcription backend handles a recording.
 public enum TranscriptionEngineKind: String, Codable, CaseIterable, Sendable, Identifiable {
+    /// Cohere Transcribe 2.0 (2B parameters, FP16) through FluidAudio's Core ML
+    /// port. 14 languages; the rest of Parakeet's languages stay on Parakeet.
+    case cohereTranscribe2
     case parakeetTDTv3
     case appleSpeech
     /// Apple's on-device dictation model (macOS 26). Not chosen directly:
-    /// dictation in a language Parakeet doesn't speak is routed to it.
+    /// dictation in a language no downloaded model speaks is routed to it.
     case appleDictation
 
     public var id: String { rawValue }
 
     /// The engines offered in Settings.
-    public static let selectableCases: [TranscriptionEngineKind] = [.parakeetTDTv3, .appleSpeech]
+    public static let selectableCases: [TranscriptionEngineKind] = [
+        .cohereTranscribe2, .parakeetTDTv3, .appleSpeech,
+    ]
 
-    public static let defaultEngine: TranscriptionEngineKind = .parakeetTDTv3
+    public static let defaultEngine: TranscriptionEngineKind = .cohereTranscribe2
 
-    /// Whisper (WhisperKit and the Whisper CLI) was removed: every recording now
-    /// goes through Parakeet, so a stored Whisper choice, or anything unknown,
-    /// resolves to the default.
+    /// Whisper (WhisperKit and the Whisper CLI) was removed, so a stored Whisper
+    /// choice, or anything unknown, resolves to the default.
     public static func engineForStoredPreferences(rawValue: String?) -> TranscriptionEngineKind {
         rawValue.flatMap(TranscriptionEngineKind.init(rawValue:)) ?? defaultEngine
     }
@@ -34,15 +38,27 @@ public enum TranscriptionEngineKind: String, Codable, CaseIterable, Sendable, Id
 
     public var displayName: String {
         switch self {
+        case .cohereTranscribe2: return "Cohere Transcribe 2.0 (on-device)"
         case .parakeetTDTv3: return "Parakeet TDT v3 (on-device)"
         case .appleSpeech: return "Apple Speech (built-in)"
         case .appleDictation: return "Apple Dictation (on-device)"
         }
     }
 
+    /// The model's name on its own, for setup and status messages.
+    public var modelName: String {
+        switch self {
+        case .cohereTranscribe2: return "Cohere Transcribe 2.0"
+        case .parakeetTDTv3: return "Parakeet"
+        case .appleSpeech: return "Apple Speech"
+        case .appleDictation: return "Apple Dictation"
+        }
+    }
+
     /// The model a record or receipt names.
     public var modelIdentifier: String {
         switch self {
+        case .cohereTranscribe2: return "cohere-transcribe-2.0"
         case .parakeetTDTv3: return "parakeet-tdt-0.6b-v3"
         case .appleSpeech: return "apple-speech"
         case .appleDictation: return "apple-dictation-transcriber"
@@ -51,11 +67,19 @@ public enum TranscriptionEngineKind: String, Codable, CaseIterable, Sendable, Id
 
     public var blurb: String {
         switch self {
+        case .cohereTranscribe2:
+            return "The most accurate on-device model. A one-time download of about 4.3 GB, and slower than Parakeet."
         case .parakeetTDTv3: return "Fast, accurate on-device dictation, recommended for near-instant results."
         case .appleSpeech: return "No download, built into macOS. Only runs where this Mac can recognise the language offline."
-        case .appleDictation: return "Apple's on-device dictation model, for languages Parakeet doesn't cover."
+        case .appleDictation: return "Apple's on-device dictation model, for languages the downloaded models don't cover."
         }
     }
+
+    /// Runs Cohere Transcribe through FluidAudio.
+    public var isCohere: Bool { self == .cohereTranscribe2 }
+
+    /// Downloads a speech model on first use and keeps it loaded.
+    public var usesDownloadedModel: Bool { isCohere || self == .parakeetTDTv3 }
 }
 
 /// How the push-to-talk trigger behaves.
@@ -110,7 +134,9 @@ public struct RecognizerHints: Sendable, Equatable {
         switch engine {
         case .appleSpeech: return appleSpeech ? terms : []
         case .parakeetTDTv3: return parakeet ? terms : []
-        case .appleDictation: return []
+        // FluidAudio's Cohere port has no vocabulary biasing; the Dictionary
+        // still applies after recognition.
+        case .appleDictation, .cohereTranscribe2: return []
         }
     }
 }

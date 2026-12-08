@@ -10,6 +10,7 @@ struct TranscriptionOutcome: Sendable {
 /// Picks the configured engine, warms it up, and falls back to Apple Speech
 /// when the primary engine is unavailable or fails (e.g. offline first run).
 actor TranscriptionService {
+  private let cohereTranscribe2 = CohereTranscribeEngine()
   private let parakeetTDTv3 = ParakeetTDTv3Engine()
   private let appleSpeech = AppleSpeechEngine()
   /// `AppleDictationEngine`, stored untyped because the package's deployment
@@ -29,6 +30,14 @@ actor TranscriptionService {
   @discardableResult
   func prepare(kind: TranscriptionEngineKind, language: String?) async -> Bool {
     switch kind {
+    case .cohereTranscribe2:
+      do {
+        try await cohereTranscribe2.prepare()
+        await cohereTranscribe2.warmUpInference()
+        return true
+      } catch {
+        return false
+      }
     case .parakeetTDTv3:
       do {
         try await parakeetTDTv3.prepare()
@@ -47,11 +56,20 @@ actor TranscriptionService {
     }
   }
 
+  /// Frees Cohere's memory (about 4 GB) once dictation no longer uses it.
+  /// Meetings run on Parakeet, which stays loaded.
+  func unloadCohere() async {
+    await cohereTranscribe2.unload()
+  }
+
   /// Wakes the dictation model while the user is still speaking; see
   /// `ParakeetTDTv3Engine.warmUpInference()`.
   func warmUpDictationInference(kind: TranscriptionEngineKind) async {
-    guard kind == .parakeetTDTv3 else { return }
-    await parakeetTDTv3.warmUpInference()
+    switch kind {
+    case .parakeetTDTv3: await parakeetTDTv3.warmUpInference()
+    case .cohereTranscribe2: await cohereTranscribe2.warmUpInference()
+    case .appleSpeech, .appleDictation: break
+    }
   }
 
   /// Live HUD text for engines that decode only on release; nil when unsupported
@@ -131,6 +149,8 @@ actor TranscriptionService {
     kind: TranscriptionEngineKind
   ) async throws -> TranscriptionResult {
     switch kind {
+    case .cohereTranscribe2:
+      return try await cohereTranscribe2.transcribe(request)
     case .parakeetTDTv3:
       return try await parakeetTDTv3.transcribe(request)
     case .appleSpeech:

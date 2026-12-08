@@ -407,11 +407,16 @@ final class AppState {
         }
         live.onPartial = { [weak self] text in self?.liveText = text }
         if store == nil && !UIPreview.isEnabled {
-            ParakeetTDTv3Engine.downloadProgress.setHandler { [weak self] fraction, startsNew, compiling in
-                Task { @MainActor [weak self] in
-                    guard let self, self.modelDownload.tracker != nil else { return }
-                    self.modelDownload.tracker?.ingest(fraction: fraction, startsNewOperation: startsNew)
-                    if self.modelDownload.isCompiling != compiling { self.modelDownload.isCompiling = compiling }
+            for (engine, relay) in [(TranscriptionEngineKind.parakeetTDTv3, ParakeetTDTv3Engine.downloadProgress),
+                                    (.cohereTranscribe2, CohereTranscribeEngine.downloadProgress)] {
+                relay.setHandler { [weak self] fraction, startsNew, compiling in
+                    Task { @MainActor [weak self] in
+                        // Only the dictation model's load drives the setup screen;
+                        // Parakeet also loads for meetings.
+                        guard let self, self.modelDownload.tracker != nil, self.modelDownload.engine == engine else { return }
+                        self.modelDownload.tracker?.ingest(fraction: fraction, startsNewOperation: startsNew)
+                        if self.modelDownload.isCompiling != compiling { self.modelDownload.isCompiling = compiling }
+                    }
                 }
             }
         }
@@ -818,36 +823,50 @@ final class AppState {
         guard !UIPreview.isEnabled else { return }
         prepareDictationLanguage()
         warmUpTask?.cancel()
-        let engine = settings.engine
+        let engine = dictationModelEngine
         let language = settings.resolvedLanguage
         let allowFallback = settings.allowAppleFallback
-        guard engine == .parakeetTDTv3 else {
+        if engine != .cohereTranscribe2 {
+            let transcription = transcription
+            Task { await transcription.unloadCohere() }
+        }
+        guard engine.usesDownloadedModel else {
             modelState = .ready
             return
         }
         modelState = .preparing
-        let needsDownload = !ParakeetTDTv3Engine.isModelDownloaded
-        modelDownload = ModelDownloadStatus(
-            tracker: needsDownload ? .parakeetFirstDownload : .parakeetCachedLoad,
-            needsDownload: needsDownload
-        )
+        let needsDownload = engine == .cohereTranscribe2
+            ? !CohereTranscribeEngine.isModelDownloaded : !ParakeetTDTv3Engine.isModelDownloaded
+        let tracker: StagedDownloadProgress = switch (engine, needsDownload) {
+        case (.cohereTranscribe2, true): .cohere2FirstDownload
+        case (.cohereTranscribe2, false): .cohere2CachedLoad
+        case (_, true): .parakeetFirstDownload
+        case (_, false): .parakeetCachedLoad
+        }
+        modelDownload = ModelDownloadStatus(engine: engine, tracker: tracker, needsDownload: needsDownload)
         warmUpTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let ready = await transcription.prepare(kind: engine, language: language)
             if ready { self.modelDownload.tracker?.finish() }
             await transcription.prepareHints(self.recognizerHints, kind: engine)
             guard !Task.isCancelled,
-                  self.settings.engine == engine,
+                  self.dictationModelEngine == engine,
                   self.settings.resolvedLanguage == language else { return }
             if ready {
                 DiagnosticsService.breadcrumb(category: "model", metadata: ["model": engine.modelIdentifier])
                 self.modelState = .ready
             } else if allowFallback {
-                self.modelState = .failed("Could not load Parakeet. Apple Speech will be used.")
+                self.modelState = .failed("Could not load \(engine.modelName). Apple Speech will be used.")
             } else {
-                self.modelState = .failed("Could not load Parakeet. Apple Speech fallback is off.")
+                self.modelState = .failed("Could not load \(engine.modelName). Apple Speech fallback is off.")
             }
         }
+    }
+
+    /// The downloaded model dictation in the chosen language uses: the engine
+    /// chosen in Settings, or Parakeet for a language Cohere doesn't speak.
+    var dictationModelEngine: TranscriptionEngineKind {
+        settings.languagePlan.modelEngine(selected: settings.engine)
     }
 
     func reloadHotkey() {
@@ -1838,15 +1857,17 @@ final class AppState {
     /// release-time decode never pays a cold Neural Engine start.
     private func startDictationWarmUp(sessionID: UUID) {
         dictationWarmUpTask?.cancel()
-        let engine = settings.engine
-        guard engine == .parakeetTDTv3 else { return }
+        let engine = dictationModelEngine
+        guard engine.usesDownloadedModel else { return }
         let transcription = transcription
-        // Live preview decodes keep the model warm on their own while held.
-        let previewKeepsWarm = settings.liveTranscription
+        // Live preview decodes keep Parakeet warm on their own while held.
+        // Cohere's warm-up runs a full 35 s encoder window, so it runs once: a
+        // repeat could still be running at release and delay the real decode.
+        let warmsOnce = engine == .cohereTranscribe2 || settings.liveTranscription
         dictationWarmUpTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 await transcription.warmUpDictationInference(kind: engine)
-                guard !previewKeepsWarm else { return }
+                guard !warmsOnce else { return }
                 try? await Task.sleep(nanoseconds: Self.dictationWarmUpInterval)
                 guard !Task.isCancelled, let self,
                       self.recordingCoordinator.phase == .preparing(sessionID)
@@ -2687,7 +2708,7 @@ final class AppState {
     private func makeTranscriptionConfiguration() -> TranscriptionJobConfiguration {
         let accountReady = assistant.synchronizeAccount()
         let plan = settings.languagePlan
-        var engine = settings.engine
+        var engine = dictationModelEngine
         var language = settings.resolvedLanguage
         var allowAppleFallback = settings.allowAppleFallback
         // Before macOS 26 Apple's dictation model is missing, and the record
@@ -2836,6 +2857,9 @@ final class AppState {
         let queuedDecode = DecodeTimeoutPolicy.gateQueueWait
         let engineBudget: Double
         switch engine {
+        case .cohereTranscribe2:
+            engineBudget = DecodeTimeoutPolicy.modelPreparationWait
+                + queuedDecode + DecodeTimeoutPolicy.longFormTimeout(forAudioSeconds: seconds)
         case .parakeetTDTv3:
             // Sized for two decodes, from when a captured-samples decode could
             // fail over to the file decode; kept so the backstop is unchanged.
