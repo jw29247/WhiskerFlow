@@ -211,11 +211,19 @@ final class AppSettings {
         self.meetingTokenStore = meetingTokenStore
         hadPreviousLaunch = Keys.previousLaunchMarkers.contains { defaults.object(forKey: $0) != nil }
 
-        // Whisper was removed: a stored Whisper engine moves to Parakeet, and
+        // Whisper was removed: a stored Whisper engine moves to the default, and
         // its model size and command-line settings are dropped.
         let storedEngine = defaults.string(forKey: Keys.engine)
         let storedChoice = TranscriptionEngineKind.engineForStoredPreferences(rawValue: storedEngine)
-        let resolvedEngine = TranscriptionEngineKind.selectableCases.contains(storedChoice) ? storedChoice : .defaultEngine
+        var resolvedEngine = TranscriptionEngineKind.selectableCases.contains(storedChoice) ? storedChoice : .defaultEngine
+        // Cohere Transcribe 2.0 replaced Parakeet as the default. Parakeet was
+        // written for everyone by an earlier migration, so a stored Parakeet
+        // moves over once; the flag is set on every launch, so choosing
+        // Parakeet again afterwards sticks.
+        if resolvedEngine == .parakeetTDTv3, !defaults.bool(forKey: Keys.cohereTranscribe2DefaultMigrated) {
+            resolvedEngine = .defaultEngine
+        }
+        defaults.set(true, forKey: Keys.cohereTranscribe2DefaultMigrated)
         engine = resolvedEngine
         if storedEngine != resolvedEngine.rawValue, storedEngine != nil {
             defaults.set(resolvedEngine.rawValue, forKey: Keys.engine)
@@ -418,6 +426,7 @@ final class AppSettings {
             vocabulary, meetingModeEnabled, "SUHasLaunchedBefore", "SULastCheckTime",
         ]
         static let engine = "engine"
+        static let cohereTranscribe2DefaultMigrated = "cohereTranscribe2DefaultMigrated"
         /// Whisper's model size, command and arguments, its dictionary-hint
         /// switch, and the one-shot WhisperKit-to-Parakeet migration flag.
         static let removedWhisperSettings = [

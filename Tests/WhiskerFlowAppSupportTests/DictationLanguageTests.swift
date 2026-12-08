@@ -1,3 +1,4 @@
+import WhiskerFlowCore
 import XCTest
 @testable import WhiskerFlowAppSupport
 
@@ -18,6 +19,30 @@ final class DictationLanguageTests: XCTestCase {
     func testEnglishAndAutoAreNeverForcedThroughApple() {
         XCTAssertEqual(DictationLanguagePlan(language: "auto", translateToEnglish: true).route, .parakeet)
         XCTAssertEqual(DictationLanguagePlan(language: "en-GB", translateToEnglish: true).route, .parakeet)
+    }
+
+    func testCohereHearsItsOwnLanguagesAndAutoDetect() {
+        for code in ["en", "en-GB", "de", "fr", "es", "it", "pt", "nl", "pl", "el", "auto"] {
+            let plan = DictationLanguagePlan(language: code, translateToEnglish: true)
+            XCTAssertEqual(plan.modelEngine(selected: .cohereTranscribe2), .cohereTranscribe2, code)
+        }
+    }
+
+    /// Cohere speaks 14 languages; the rest of Parakeet's stay on Parakeet
+    /// rather than come back as confident text in the wrong language.
+    func testLanguagesCohereDoesNotSpeakStayOnParakeet() {
+        for code in ["sv", "da", "fi", "cs", "uk", "ru", "ro", "hu"] {
+            let plan = DictationLanguagePlan(language: code, translateToEnglish: true)
+            XCTAssertEqual(plan.modelEngine(selected: .cohereTranscribe2), .parakeetTDTv3, code)
+        }
+    }
+
+    func testChoosingParakeetOrAppleSpeechIsNotRerouted() {
+        let plan = DictationLanguagePlan(language: "sv", translateToEnglish: true)
+        XCTAssertEqual(plan.modelEngine(selected: .parakeetTDTv3), .parakeetTDTv3)
+        XCTAssertEqual(plan.modelEngine(selected: .appleSpeech), .appleSpeech)
+        XCTAssertEqual(DictationLanguagePlan(language: "en", translateToEnglish: false).modelEngine(selected: .parakeetTDTv3),
+                       .parakeetTDTv3)
     }
 
     func testTranslationOnlyForAnotherLanguageWhenAskedFor() {

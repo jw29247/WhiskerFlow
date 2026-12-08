@@ -36,6 +36,16 @@ public struct StagedDownloadProgress: Equatable, Sendable {
     /// Approximate first-run download size, for the setup screen.
     public static let parakeetDownloadBytes: Int64 = 483_000_000
 
+    /// Cohere Transcribe 2.0 on first run: one download of the encoder (3.95 GB),
+    /// decoder (302 MB) and vocabulary, then one load, which compiles the
+    /// models for the Neural Engine.
+    public static let cohere2FirstDownload = StagedDownloadProgress(stageWeights: [95, 5])
+    /// Already on disk: only the load reports.
+    public static let cohere2CachedLoad = StagedDownloadProgress(stageWeights: [1])
+
+    /// First-run download size on Hugging Face (the FluidAudio 0.18.6 files).
+    public static let cohere2DownloadBytes: Int64 = 4_255_200_000
+
     /// - Parameter startsNewOperation: the report opens a new operation
     ///   (FluidAudio's listing phase). A fraction that drops is also a restart.
     public mutating func ingest(fraction rawFraction: Double, startsNewOperation: Bool = false) {
