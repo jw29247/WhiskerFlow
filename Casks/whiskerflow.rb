@@ -1,6 +1,6 @@
 cask "whiskerflow" do
-  version "2.1.1"
-  sha256 "905f646adaed922e621e501a82c02d3e6df6f029d0d5f57aa42908a3d0b8a447"
+  version "2.2.0"
+  sha256 "0e88523d207d776bf7ccfec176ba69b40fa175224e86069de7d74787a53fcee9"
 
   url "https://github.com/jw29247/WhiskerFlow/releases/download/v#{version}/WhiskerFlow-#{version}.dmg"
   name "WhiskerFlow"
