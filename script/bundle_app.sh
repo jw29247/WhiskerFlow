@@ -76,7 +76,13 @@ fi
 BUILD_DIR="$(dirname "$BINARY")"
 shopt -s nullglob
 for bundle in "$BUILD_DIR"/*.bundle; do
-  cp -R "$bundle" "$APP_BUNDLE/Contents/Resources/"
+  # Swift Build nests the app's resources inside a macOS bundle. Keep the
+  # flat layout SharedVocabularyService reads, as with native SwiftPM.
+  if [[ "$(basename "$bundle")" == WhiskerFlow_WhiskerFlow.bundle && -d "$bundle/Contents/Resources" ]]; then
+    cp -R "$bundle/Contents/Resources" "$APP_BUNDLE/Contents/Resources/WhiskerFlow_WhiskerFlow.bundle"
+  else
+    cp -R "$bundle" "$APP_BUNDLE/Contents/Resources/"
+  fi
 done
 shopt -u nullglob
 
