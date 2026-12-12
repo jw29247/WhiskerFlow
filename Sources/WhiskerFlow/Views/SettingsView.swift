@@ -91,6 +91,18 @@ struct SettingsView: View {
                     ForEach(RecordingMode.allCases) { Text($0.displayName).tag($0) }
                 }
 
+                Toggle("Hold Left Shift to record a voice note", isOn: $appState.settings.voiceNotesEnabled)
+                    .onChange(of: appState.settings.voiceNotesEnabled) { _, _ in appState.reloadHotkey() }
+                if appState.settings.voiceNotesEnabled {
+                    if appState.voiceNoteShortcutAvailable {
+                        Text("Hold Left Shift on its own until the panel appears. Release to paste a WAV file, or press Esc to discard it. Voice notes follow your Output setting and stay out of History.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Label("Left Shift is already your dictation shortcut. Choose a different dictation key to use voice notes.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(FlowStyle.warning)
+                    }
+                }
+
                 Toggle("Pause media while dictating", isOn: $appState.settings.pauseMediaWhileDictating)
                 Text("Pauses music or video when you start dictating and plays it again when you stop. If nothing is playing, or you're in a call, nothing changes.")
                     .font(.caption)

@@ -120,7 +120,7 @@ struct RecordingHUDView: View {
 
     private var title: String {
         switch presentation {
-        case .recording: return "Listening…"
+        case .recording: return appState.isRecordingVoiceNote ? "Recording voice note…" : "Listening…"
         case .transcribing: return "Transcribing…"
         case .notification(let message), .failure(let message): return message
         case .hidden: return appState.statusMessage

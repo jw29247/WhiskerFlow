@@ -27,7 +27,7 @@ struct DictationView: View {
                             .accessibilityAddTraits(.isHeader)
                         HStack(spacing: 12) {
                             Text(appState.isRecording ? presentation.finish : presentation.gesture)
-                            FlowKeycap(title: appState.settings.hotkeyDisplayName)
+                            FlowKeycap(title: presentation.recordingKey)
                             Text(appState.isRecording ? "to finish" : "to dictate")
                         }
                         .font(FlowStyle.subheading.weight(.regular)).fontDesign(.default)
@@ -37,6 +37,16 @@ struct DictationView: View {
                             .font(FlowStyle.body)
                             .foregroundStyle(FlowStyle.muted)
                             .multilineTextAlignment(.center)
+
+                        if appState.voiceNoteShortcutAvailable, !appState.isRecording {
+                            HStack(spacing: 8) {
+                                Text("Hold")
+                                FlowKeycap(title: "Left Shift", compact: true)
+                                Text("to record a voice note")
+                            }
+                            .font(FlowStyle.callout)
+                            .accessibilityElement(children: .combine)
+                        }
 
                         if appState.isShortcutPausedBySecureInput {
                             SecureInputNotice()
@@ -76,6 +86,16 @@ struct DictationView: View {
                         Label(style.description, systemImage: style.resolution.category.symbol)
                             .font(.caption).foregroundStyle(FlowStyle.muted).padding(.bottom, 10)
                             .help("Change how each category is written in Assistant → Styles.")
+                    }
+                    if let url = appState.lastVoiceNote, !appState.isRecording {
+                        HStack(spacing: 14) {
+                            Label("Latest voice note", systemImage: "waveform")
+                            Spacer()
+                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                            Button("Copy file") { Task { await appState.copyVoiceNote(url) } }
+                        }.font(FlowStyle.callout)
+                            .padding(16).background(FlowStyle.line.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                            .padding(.bottom, 20)
                     }
                     if let receipt = appState.lastPasteReceipt {
                         HStack(spacing: 14) {

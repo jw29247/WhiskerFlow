@@ -11,7 +11,7 @@ struct DictationPresentation {
     }
 
     var heading: String {
-        if appState.isRecording { return "Listening to you." }
+        if appState.isRecording { return appState.isRecordingVoiceNote ? "Recording a voice note." : "Listening to you." }
         if appState.isTranscribing { return "Putting it into words." }
         if case .preparingMic = appState.status { return "Opening your microphone." }
         if needsSetup { return "Make room for your voice." }
@@ -44,8 +44,14 @@ struct DictationPresentation {
     }
 
     var gesture: String { appState.settings.recordingMode == .holdToTalk ? "Hold" : "Press" }
-    var finish: String { appState.settings.recordingMode == .holdToTalk ? "Release" : "Press again" }
+    var finish: String { appState.isRecordingVoiceNote || appState.settings.recordingMode == .holdToTalk ? "Release" : "Press again" }
+    var recordingKey: String { appState.isRecordingVoiceNote ? "Left Shift" : appState.settings.hotkeyDisplayName }
     var deliveryDescription: String {
+        if appState.isRecordingVoiceNote {
+            return appState.settings.delivery == .pasteAtCursor
+                ? "Release to paste the WAV file. Press Esc to discard it."
+                : "Release to copy the WAV file. Press Esc to discard it."
+        }
         let destination = appState.settings.delivery == .pasteAtCursor ? "at your cursor" : "on your clipboard"
         return "\(finish) to turn your words into text \(destination)."
     }
