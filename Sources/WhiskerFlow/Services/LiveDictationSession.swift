@@ -64,19 +64,18 @@ final class LiveDictationSession {
         self.tone = tone
         self.recognizeCorrections = recognizeCorrections
         self.formatting = formatting
-        generation &+= 1
-        do {
-            let audioURL = try AudioFileWriter.makeRecordingURL()
-            try await audioCapture.start(selection: selection, spoolTo: audioURL)
-            isRunning = true
-        } catch {
-            isRunning = false
-            throw error
-        }
-
+        try await startCapture(selection: selection, to: AudioFileWriter.makeRecordingURL())
         if let previewEngine {
             startPreviewLoop(engine: previewEngine, generation: generation)
         }
+    }
+
+    /// A voice note needs only the microphone and the complete WAV on disk.
+    func startCapture(selection: AudioInputSelection, to url: URL) async throws {
+        generation &+= 1
+        isRunning = false
+        try await audioCapture.start(selection: selection, spoolTo: url)
+        isRunning = true
     }
 
     /// Stop capture and return the captured samples for the release-time decode.
@@ -85,7 +84,7 @@ final class LiveDictationSession {
     /// example a full disk), so everything after that point is missing.
     func finish(
         reason: CaptureStopReason = .userReleased
-    ) -> (samples: [Float], conversionFailures: Int, audioURL: URL?, totalSampleCount: Int, storageFailed: Bool) {
+    ) -> CapturedAudio {
         isRunning = false
         // Not awaited: the release-time decode waits only for a preview already
         // inside the model, never for the loop to wind down.
@@ -93,8 +92,7 @@ final class LiveDictationSession {
         previewLoop = nil
         let captured = audioCapture.stop(reason: reason)
         onLevel?(0, 0)
-        return (captured.samples, captured.conversionFailureCount, captured.audioURL,
-                captured.totalSampleCount, captured.storageFailed)
+        return captured
     }
 
     /// Refines the tone once a slower lookup (a browser tab) resolves. Applies to

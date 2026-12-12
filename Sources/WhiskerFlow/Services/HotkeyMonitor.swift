@@ -6,8 +6,7 @@ import WhiskerFlowCore
 /// Watches for the configured push-to-talk key globally and locally, reporting
 /// pressed/released transitions. Mode (hold vs toggle) is interpreted by the caller.
 ///
-/// All matching logic lives in `HotkeyMatcher`; this type just translates
-/// `NSEvent`s into matcher calls and emits the resulting transitions.
+/// Translates `NSEvent`s for the dictation matcher and optional voice note shortcut.
 @MainActor
 final class HotkeyMonitor {
     private let onChange: (Bool) -> Void
@@ -15,6 +14,14 @@ final class HotkeyMonitor {
     /// The key events are already observed for the shortcut, so this adds a
     /// comparison per key event and no extra monitor.
     var onDiscardKey: (() -> Void)?
+    let voiceNoteShortcut: VoiceNoteShortcut?
+    private var monitoredEvents: NSEvent.EventTypeMask {
+        var events: NSEvent.EventTypeMask = [.keyDown, .keyUp]
+        if voiceNoteShortcut != nil {
+            events.formUnion([.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel])
+        }
+        return events
+    }
     private var matcher: HotkeyMatcher
     private var isSuspended = false
     /// While the system consumes this shortcut as a registered hot key, its
@@ -30,7 +37,8 @@ final class HotkeyMonitor {
     private var trustPoll: Timer?
     private let logger = Logging.Logger(label: "agency.thatworks.WhiskerFlow.DictationLifecycle")
 
-    init(combo: KeyCombo, onChange: @escaping (Bool) -> Void) {
+    init(combo: KeyCombo, voiceNoteShortcut: VoiceNoteShortcut? = nil, onChange: @escaping (Bool) -> Void) {
+        self.voiceNoteShortcut = voiceNoteShortcut
         self.matcher = HotkeyMatcher(combo: combo)
         self.onChange = onChange
     }
@@ -44,7 +52,10 @@ final class HotkeyMonitor {
     func setSuspended(_ suspended: Bool) {
         guard suspended != isSuspended else { return }
         isSuspended = suspended
-        if suspended { emitIfChanged(matcher.reset()) }
+        if suspended {
+            voiceNoteShortcut?.cancel()
+            emitIfChanged(matcher.reset())
+        }
     }
 
     /// Hand this shortcut's key presses to (or take them back from) its
@@ -57,6 +68,7 @@ final class HotkeyMonitor {
     /// `eventTime` is the key press's time since boot, for `elapsed_ms`.
     func handleRegisteredHotKey(pressed: Bool, eventTime: TimeInterval) {
         guard isRegistered, !isSuspended, let pressed = matcher.handleRegisteredHotKey(pressed: pressed) else { return }
+        if pressed { voiceNoteShortcut?.cancel() }
         logger.info("Configured hotkey transition received", metadata: [
             "event": "hotkey_transition", "event_source": "registered", "pressed": "\(pressed)",
             "app_active": "\(NSApp?.isActive ?? false)",
@@ -71,7 +83,7 @@ final class HotkeyMonitor {
             self?.handleFlags(event, source: "local")
             return event
         }
-        keyLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+        keyLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: monitoredEvents) { [weak self] event in
             self?.handleKey(event, source: "local")
             return event
         }
@@ -83,6 +95,7 @@ final class HotkeyMonitor {
     }
 
     func stop() {
+        voiceNoteShortcut?.cancel()
         for monitor in [flagsLocalMonitor, flagsGlobalMonitor, keyLocalMonitor, keyGlobalMonitor] {
             if let monitor { NSEvent.removeMonitor(monitor) }
         }
@@ -97,11 +110,13 @@ final class HotkeyMonitor {
         for monitor in [flagsGlobalMonitor, keyGlobalMonitor] {
             if let monitor { NSEvent.removeMonitor(monitor) }
         }
+        // AppKit calls both handlers on the main thread. Preserve event order:
+        // a shifted letter must cancel the hold before Shift's release arrives.
         flagsGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            Task { @MainActor in self?.handleFlags(event, source: "global") }
+            MainActor.assumeIsolated { self?.handleFlags(event, source: "global") }
         }
-        keyGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            Task { @MainActor in self?.handleKey(event, source: "global") }
+        keyGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: monitoredEvents) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleKey(event, source: "global") }
         }
     }
 
@@ -139,12 +154,16 @@ final class HotkeyMonitor {
     private func handleFlags(_ event: NSEvent, source: String) {
         guard !isSuspended else { return }
         let modifiers = KeyModifiers(rawValue: UInt(event.modifierFlags.rawValue))
+        voiceNoteShortcut?.flagsChanged(keyCode: event.keyCode, modifiers: modifiers,
+                                        mouseButtonDown: NSEvent.pressedMouseButtons != 0)
         emitIfChanged(matcher.handleFlags(keyCode: event.keyCode, modifiers: modifiers), event: event, source: source)
     }
 
     /// Internal, not private, so tests can feed a synthetic event.
     func handleKey(_ event: NSEvent, source: String) {
         guard !isSuspended else { return }
+        voiceNoteShortcut?.cancel()
+        guard event.type == .keyDown || event.type == .keyUp else { return }
         let modifiers = KeyModifiers(rawValue: UInt(event.modifierFlags.rawValue))
         let isKeyDown = event.type == .keyDown
         if !isRegistered {

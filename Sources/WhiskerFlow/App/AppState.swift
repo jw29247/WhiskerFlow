@@ -159,6 +159,13 @@ final class AppState {
     private var devicePrepareTask: Task<Void, Never>?
     private let recordingCoordinator = RecordingCoordinator()
     private var pasteService: any TextDeliveryService
+    private let voiceNotePasteService: PasteService
+    private var voiceNoteSession: UUID?
+    var isRecordingVoiceNote: Bool { voiceNoteSession != nil }
+    var voiceNoteShortcutAvailable: Bool {
+        settings.voiceNotesEnabled && settings.activeHotkeyCombo != VoiceNoteShortcut.combo
+    }
+    private(set) var lastVoiceNote: URL?
     var lastPasteReceipt: PasteDeliveryReceipt?
     var assistantVoiceInstruction = ""
     var meetingAssistant: MeetingAssistantController { meetingCapture.assistant }
@@ -265,6 +272,7 @@ final class AppState {
         insightsStore: InsightsStore? = nil,
         microphonePermission: MicrophonePermissionController? = nil,
         pasteService: (any TextDeliveryService)? = nil,
+        voiceNotePasteService: PasteService? = nil,
         onboardingStore: (any OnboardingProgressStoring)? = nil,
         transcription: TranscriptionService? = nil,
         correctionAssessor: ((CorrectionEdit) async throws -> [VocabularyCorrection])? = nil
@@ -331,6 +339,7 @@ final class AppState {
         enforcesAtlasSignIn = reportsUsage
         var defaultPasteService = PasteService()
         defaultPasteService.correctionMonitor = correctionMonitor
+        self.voiceNotePasteService = voiceNotePasteService ?? defaultPasteService
         if let pasteService {
             self.pasteService = pasteService
             practiceDelivery = nil
@@ -429,7 +438,7 @@ final class AppState {
             default: return "Hold \(settings.hotkeyDisplayName) to dictate"
             }
         case .preparingMic: return "Preparing microphone…"
-        case .recording: return "Recording…"
+        case .recording: return isRecordingVoiceNote ? "Recording voice note…" : "Recording…"
         case .transcribing: return "Transcribing…"
         case .delivering: return "Pasting…"
         case .success(let message): return message
@@ -853,6 +862,7 @@ final class AppState {
     func reloadHotkey() {
         guard !UIPreview.isEnabled, let hotkeyMonitor else { return }
         configureGlobeKeyShortcut()
+        hotkeyMonitor.voiceNoteShortcut?.isEnabled = voiceNoteShortcutAvailable
         hotkeyMonitor.update(combo: settings.activeHotkeyCombo)
         registeredShortcuts?.setDictationCombo(settings.activeHotkeyCombo)
     }
@@ -1459,10 +1469,13 @@ final class AppState {
     private func startRetentionPruning() {
         retentionPruneTask?.cancel()
         retentionPruneTask = Task { @MainActor [weak self] in
+            VoiceNoteFiles.temporary.prune()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15 * 60 * 1_000_000_000)
                 guard let self, !Task.isCancelled else { return }
                 guard !self.isRecording, !self.isTranscribing else { continue }
+                VoiceNoteFiles.temporary.prune()
+                if let url = self.lastVoiceNote, !FileManager.default.fileExists(atPath: url.path) { self.lastVoiceNote = nil }
                 let before = self.store.records.count
                 do { try self.store.applyRetention(self.settings.historyRetention) } catch { continue }
                 if self.store.records.count != before || self.store.records != self.records { self.records = self.store.records }
@@ -1589,7 +1602,26 @@ final class AppState {
 
     // MARK: - Recording
 
+    func handleVoiceNote(_ action: VoiceNoteShortcut.Action) {
+        switch action {
+        case .start:
+            guard voiceNoteShortcutAvailable, recordingCoordinator.phase == .idle,
+                  !isTranscribing, !assistant.busy else { return }
+            beginRecording(voiceNote: true)
+        case .release:
+            guard let sessionID = voiceNoteSession else { return }
+            if recordingCoordinator.phase == .preparing(sessionID) {
+                discardDictation()
+            } else if recordingCoordinator.requestFinish(sessionID) {
+                Task { await finishRecording(sessionID: sessionID, reason: .userReleased) }
+            }
+        case .discard:
+            if isRecordingVoiceNote { discardDictation() }
+        }
+    }
+
     private func handleDictationKey(_ pressed: Bool) {
+        guard !isRecordingVoiceNote else { return }
         switch settings.recordingMode {
         case .holdToTalk:
             if pressed {
@@ -1600,7 +1632,7 @@ final class AppState {
                     status = .failure(assistant.message ?? "Capture a selection first")
                     return
                 }
-                Task { await beginRecording() }
+                beginRecording()
             } else {
                 recordingIntentActive = false
                 Task { await finishRecording() }
@@ -1617,7 +1649,7 @@ final class AppState {
                     status = .failure(assistant.message ?? "Capture a selection first")
                     return
                 }
-                Task { await beginRecording() }
+                beginRecording()
             }
         }
     }
@@ -1629,6 +1661,7 @@ final class AppState {
     @discardableResult
     func discardDictation() -> Bool {
         guard let discard = recordingCoordinator.requestDiscard() else { return false }
+        voiceNoteSession = nil
         recordingIntentActive = false
         assistantShortcutActive = false
         dictationWarmUpTask?.cancel()
@@ -1679,7 +1712,13 @@ final class AppState {
         }
         #endif
         configureGlobeKeyShortcut()
-        let monitor = HotkeyMonitor(combo: settings.activeHotkeyCombo) { [weak self] pressed in
+        let notes = VoiceNoteShortcut { [weak self] action in
+            // The system can hide a release while the hold timer is pending.
+            if action == .start, !NSEvent.modifierFlags.contains(.shift) || SecureInputMonitor.isHeldByAnotherProcess() { return }
+            self?.handleVoiceNote(action)
+        }
+        notes.isEnabled = voiceNoteShortcutAvailable
+        let monitor = HotkeyMonitor(combo: settings.activeHotkeyCombo, voiceNoteShortcut: notes) { [weak self] pressed in
             self?.handleDictationKey(pressed)
         }
         monitor.onDiscardKey = { [weak self] in self?.discardDictation() }
@@ -1693,7 +1732,7 @@ final class AppState {
                 if pressed {
                     // Signed out, the press only opens the sign-in window; the
                     // Assistant must not adopt a missing account.
-                    guard !self.requiresAtlasSignIn else { Task { await self.beginRecording() }; return }
+                    guard !self.requiresAtlasSignIn else { self.beginRecording(); return }
                     guard !self.isRecording, !self.isTranscribing, !self.assistant.busy,
                           !self.isMeetingCapturing, self.recordingCoordinator.phase == .idle,
                           self.assistant.synchronizeAccount() else { return }
@@ -1702,7 +1741,7 @@ final class AppState {
                     self.assistantShortcutActive = true
                     self.recordingIntentActive = true
                     self.capturePasteTarget()
-                    Task { await self.beginRecording() }
+                    self.beginRecording()
                 } else if self.assistantShortcutActive {
                     self.assistantShortcutActive = false
                     self.recordingIntentActive = false
@@ -1768,6 +1807,7 @@ final class AppState {
 
     private func startSecureInputMonitor() {
         let monitor = SecureInputMonitor { [weak self] held in
+            if held { self?.hotkeyMonitor?.voiceNoteShortcut?.cancel() }
             self?.secureInputHeldElsewhere = held
             self?.updateSecureInputNotice()
         }
@@ -1803,10 +1843,10 @@ final class AppState {
         } catch { assistant.message = "The bookmark could not be saved on this Mac." }
     }
 
-    private func beginRecording() async {
+    private func beginRecording(voiceNote: Bool = false) {
         if requiresAtlasSignIn {
             lifecycleLogger.notice("Recording request needs Atlas sign-in", metadata: ["event": "recording_rejected"])
-            status = .failure("Sign in with Atlas to start dictating.")
+            status = .failure(voiceNote ? "Sign in with Atlas to record a voice note." : "Sign in with Atlas to start dictating.")
             atlasSignInRequests &+= 1
             return
         }
@@ -1815,7 +1855,13 @@ final class AppState {
             lifecycleLogger.notice("Recording request blocked by active capture", metadata: ["event": "recording_rejected"])
             return
         }
-        await beginRecording(sessionID: sessionID)
+        // Reserve the microphone before yielding, so a release or another
+        // shortcut in the same turn cannot start or finish the wrong capture.
+        if voiceNote {
+            voiceNoteSession = sessionID
+            pasteTargetApplication = settings.delivery == .pasteAtCursor ? NSWorkspace.shared.frontmostApplication : nil
+        }
+        Task { await beginRecording(sessionID: sessionID) }
     }
 
     /// Begins or ends `dictationActivity` to match whether any dictation is in flight.
@@ -1861,11 +1907,19 @@ final class AppState {
         // Declared first, so it runs after the activity update below, which
         // still saw the session finishing: update it again once it is released,
         // or the latency-critical activity would be held with nothing recording.
-        defer { if recordingCoordinator.completeDiscard(sessionID) { updateDictationActivity() } }
-        // Before the microphone: the warm-up runs on the Neural Engine while
-        // capture starts on the main actor.
-        startDictationWarmUp(sessionID: sessionID)
-        startWebsiteLookup()
+        defer {
+            if recordingCoordinator.completeDiscard(sessionID) { updateDictationActivity() }
+            if voiceNoteSession == sessionID, recordingCoordinator.phase != .recording(sessionID) {
+                voiceNoteSession = nil
+                pasteTargetApplication = nil
+            }
+        }
+        guard recordingCoordinator.phase == .preparing(sessionID) else { return }
+        let voiceNote = voiceNoteSession == sessionID
+        if !voiceNote {
+            startDictationWarmUp(sessionID: sessionID)
+            startWebsiteLookup()
+        }
         updateDictationActivity()
         defer { updateDictationActivity() }
 
@@ -1915,13 +1969,15 @@ final class AppState {
             liveText = ""
             signalAssessor.reset()
             signalQuality = .unknown
-            let configuration = makeTranscriptionConfiguration()
+            let configuration = voiceNote ? nil : makeTranscriptionConfiguration()
             activeRecordingConfiguration = configuration
-            if let model = configuration.cleanupModel { cleanup.prewarm(model, foreground: true) }
-            assistant.capturePurpose = .dictation
-            if let code = translationWarmUpLanguage {
-                let translator = translator
-                Task.detached(priority: .userInitiated) { await translator.warmUp(from: code) }
+            if let configuration {
+                if let model = configuration.cleanupModel { cleanup.prewarm(model, foreground: true) }
+                assistant.capturePurpose = .dictation
+                if let code = translationWarmUpLanguage {
+                    let translator = translator
+                    Task.detached(priority: .userInitiated) { await translator.warmUp(from: code) }
+                }
             }
             if settings.pauseMediaWhileDictating {
                 mediaPauser.dictationStarted(inCall: meetingCapture.isCapturing || !meetingCapture.callDetector.activeCalls.isEmpty)
@@ -1938,15 +1994,19 @@ final class AppState {
                 devices: currentDevices
             ) {
                 do {
-                    try await live.start(
-                        selection: candidate,
-                        language: configuration.language,
-                        vocabulary: configuration.vocabulary,
-                        formatting: configuration.formatting,
-                        tone: configuration.writing.tone,
-                        recognizeCorrections: configuration.recognizeCorrections,
-                        previewEngine: settings.liveTranscription ? configuration.engine : nil
-                    )
+                    if let configuration {
+                        try await live.start(
+                            selection: candidate,
+                            language: configuration.language,
+                            vocabulary: configuration.vocabulary,
+                            formatting: configuration.formatting,
+                            tone: configuration.writing.tone,
+                            recognizeCorrections: configuration.recognizeCorrections,
+                            previewEngine: settings.liveTranscription ? configuration.engine : nil
+                        )
+                    } else {
+                        try await live.startCapture(selection: candidate, to: VoiceNoteFiles.temporary.makeURL())
+                    }
                     inputSelection = candidate
                     break
                 } catch {
@@ -1983,8 +2043,10 @@ final class AppState {
             meetingCapture.dictationStarted()
             if settings.playSounds { soundService.play(.recordingStarted) }
 
-            // Hold mode: if the key was already released while preparing, stop now.
-            if settings.recordingMode == .holdToTalk, !recordingIntentActive {
+            if voiceNote {
+                // A lost Shift release must never leave the microphone running.
+                startToggleLimits(sessionID: sessionID)
+            } else if settings.recordingMode == .holdToTalk, !recordingIntentActive {
                 await finishRecording()
             } else if ToggleRecordingLimits.apply(to: settings.recordingMode, assistantShortcut: assistantShortcutActive) {
                 startToggleLimits(sessionID: sessionID)
@@ -2010,6 +2072,8 @@ final class AppState {
     }
 
     private func finishRecording(reason: CaptureStopReason = .userReleased) async {
+        // Voice notes handle their own release, including while the mic opens.
+        if isRecordingVoiceNote, reason == .userReleased { return }
         if case .preparing = recordingCoordinator.phase {
             status = .preparingMic
             return
@@ -2046,15 +2110,27 @@ final class AppState {
         recordingStartedAt = nil
         meetingCapture.dictationEnded()
         mediaPauser.dictationEnded()
-        status = .transcribing
         DiagnosticsService.breadcrumb(
             category: "recording",
             metadata: ["phase": "finishing", "stop_reason": reason.diagnosticName]
         )
 
+        let pasteTarget = pasteTargetApplication
+        if voiceNoteSession == sessionID {
+            pasteTargetApplication = nil
+            voiceNoteSession = nil
+            let audio = live.finish(reason: reason)
+            _ = recordingCoordinator.didFinish(sessionID)
+            if settings.playSounds { soundService.play(.recordingStopped) }
+            status = .delivering
+            let outcome = await deliverVoiceNote(audio, into: pasteTarget)
+            if canUpdateLifecycleUI(for: sessionID) { status = outcome }
+            return
+        }
+
+        status = .transcribing
         var configuration = activeRecordingConfiguration ?? makeTranscriptionConfiguration()
         activeRecordingConfiguration = nil
-        let pasteTarget = pasteTargetApplication
         pasteTargetApplication = nil
         if let lookup = websiteLookup {
             // Normally finished long ago; bounded by the reader's own budget.
@@ -2076,7 +2152,7 @@ final class AppState {
         if canUpdateLifecycleUI(for: sessionID) { status = .transcribing }
         await transcribeCapturedSamples(
             result.samples,
-            conversionFailures: result.conversionFailures,
+            conversionFailures: result.conversionFailureCount,
             capturedAudioURL: result.audioURL,
             totalSampleCount: result.totalSampleCount,
             stopReason: reason,
@@ -2099,7 +2175,7 @@ final class AppState {
                     metadata: [
                         "event": "capture_discarded",
                         "reason": "device_interruption",
-                        "conversion_failures": "\(result.conversionFailures)"
+                        "conversion_failures": "\(result.conversionFailureCount)"
                     ]
                 )
                 DiagnosticsService.breadcrumb(
@@ -2127,17 +2203,54 @@ final class AppState {
         }
     }
 
-    /// Stops a forgotten toggle recording at `ToggleRecordingLimits`. Checks once
-    /// a second; the level callback only sets `toggleSpeechHeard`.
+    func copyVoiceNote(_ url: URL) async {
+        let result = await voiceNotePasteService.deliverVoiceNote(url, into: nil)
+        guard canUpdateLifecycleUI(for: nil) else { return }
+        if result == .copied {
+            status = .success("Voice note copied")
+        } else {
+            if !FileManager.default.fileExists(atPath: url.path) { lastVoiceNote = nil }
+            status = .failure("Couldn’t copy the voice note. Check that the file is still available.")
+        }
+    }
+
+    func deliverVoiceNote(_ audio: CapturedAudio, into target: NSRunningApplication?) async -> AppStatus {
+        guard let url = audio.audioURL, audio.totalSampleCount > 0 else {
+            discardCapturedAudio(audio.audioURL)
+            return .failure(audio.storageFailed ? "Couldn’t save the voice note. Check disk space." : "No audio recorded. Hold Left Shift and try again.")
+        }
+        lastVoiceNote = url
+        if audio.storageFailed { return .failure("Disk full. Open Dictate to recover the partial voice note.") }
+        guard audio.stopReason == .userReleased else {
+            return .failure("Recording stopped early. Open Dictate to recover the voice note.")
+        }
+        switch await voiceNotePasteService.deliverVoiceNote(url, into: target) {
+        case .posted: return .success("Voice note ready")
+        case .copied: return .success("Voice note copied. Use ⌘V to paste.")
+        case .failed: return .failure("Couldn’t copy the voice note. Open Dictate to find the file.")
+        }
+    }
+
+    /// Checks toggle limits once a second. For a voice note, also check for
+    /// a missing Shift release. Give an event already in the queue time to run.
     private func startToggleLimits(sessionID: UUID) {
         toggleLimitsTask?.cancel()
         toggleSpeechHeard = false
         toggleLimits = ToggleRecordingLimits(startedAt: ProcessInfo.processInfo.systemUptime)
         toggleLimitsTask = Task { @MainActor [weak self] in
+            var missedRelease = false
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled, let self, self.recordingCoordinator.phase == .recording(sessionID),
                       var limits = self.toggleLimits else { return }
+                if self.voiceNoteSession == sessionID {
+                    let released = !NSEvent.modifierFlags.contains(.shift)
+                    if (missedRelease && released) || SecureInputMonitor.isHeldByAnotherProcess() {
+                        self.discardDictation()
+                        return
+                    }
+                    missedRelease = released
+                }
                 let now = ProcessInfo.processInfo.systemUptime
                 if self.toggleSpeechHeard {
                     limits.noteSpeech(at: now)

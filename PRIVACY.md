@@ -1,6 +1,6 @@
 # WhiskerFlow privacy
 
-Last updated: 22 November 2026. Describes the next release of WhiskerFlow, the
+Last updated: 12 December 2026. Describes the next release of WhiskerFlow, the
 version after 2.1.1. Released versions differ in a few ways, listed under
 "Earlier versions" at the end.
 
@@ -14,6 +14,8 @@ This page describes what the software does. It is not a legal statement.
 
 - Dictation is transcribed on your Mac. Dictation audio and transcripts stay
   on your Mac.
+- A voice note gives the receiving app your recorded audio as a WAV file.
+  WhiskerFlow doesn't transcribe it or upload it to Atlas.
 - You must sign in with a That Works Atlas account before WhiskerFlow will
   dictate.
 - Meeting recordings and their transcripts are uploaded to Atlas.
@@ -41,6 +43,21 @@ Each dictation is recorded as an audio file in the `Recordings` folder.
   until that entry leaves History.
 - Audio files that no History entry refers to (for example after a crash) are
   deleted once they are 30 days old.
+
+### Voice notes
+
+Hold Left Shift on its own to record a voice note. WhiskerFlow writes the
+WAV file to `WhiskerFlow-VoiceNotes` in your Mac's temporary folder. It
+skips History and Insights. Pressing Esc discards the recording.
+
+Releasing Left Shift pastes the file into the app where you started. That
+app can store or upload the audio under its own privacy policy. If you
+switch apps or use copy-only mode, WhiskerFlow leaves the file on the
+clipboard for you to paste.
+
+WhiskerFlow checks for temporary voice notes at launch and periodically
+while running. It deletes files older than 24 hours. Copies made by the
+receiving app are separate.
 
 ### Transcripts and History
 
@@ -233,15 +250,15 @@ page or a model licence), which open in your browser.
 
 ## What WhiskerFlow reads on your Mac
 
-- **Microphone.** Only while you hold the dictation key (or between taps in
-  tap mode), and during a meeting recording. Dictation audio is transcribed
-  and kept as described above.
+- **Microphone.** While you hold the dictation key (or between taps in
+  tap mode), hold Left Shift to record a voice note, or record a meeting.
+  Dictation audio is transcribed and kept as described above.
 - **Mac audio (Screen Recording permission).** During a meeting recording,
   WhiskerFlow captures the sound your Mac plays, which includes the other
   participants. It does not keep or upload screen images. In Google Meet it
   briefly looks at the Meet window, in memory only, to see who is speaking.
 - **Accessibility.**
-  - To paste: it inserts the text where your cursor is.
+  - It pastes text or a voice note where your cursor is.
   - To choose a writing style: it reads which app is in front and, for a
     browser, the page address or window title. These stay in memory; only the
     category is saved.
@@ -252,7 +269,8 @@ page or a model licence), which open in your browser.
     names and speaking indicators to label the transcript. Those names are part
     of the transcript sent to Atlas.
 - **Clipboard.** To paste, WhiskerFlow saves your clipboard in memory, puts
-  the text on it, pastes, then puts your original clipboard back.
+  the text or file on it, pastes, then restores your original clipboard
+  unless you've copied something else.
 - **Call detection.** With **Ask to record when a call starts** on (the
   default), WhiskerFlow watches which apps are using the microphone and, for a
   browser using it, the titles of its windows and tabs, to recognise a call.

@@ -6,6 +6,8 @@ import WhiskerFlowCore
 import WhiskerFlowAppSupport
 import Logging
 
+enum VoiceNoteDelivery { case posted, copied, failed }
+
 @MainActor
 protocol TextDeliveryService {
     var hasAccessibilityPermission: Bool { get }
@@ -47,6 +49,47 @@ struct PasteService: TextDeliveryService {
     func copy(_ text: String) {
         pasteboard.clearContents()
         pasteboard.setString(text.normalizedForDelivery, forType: .string)
+    }
+
+    /// A voice note can only be pasted into the app where the hold began.
+    /// A nil destination requests a copy, as does switching apps mid-note.
+    func deliverVoiceNote(_ url: URL, into application: NSRunningApplication?) async -> VoiceNoteDelivery {
+        correctionMonitor?.stop()
+        await Self.deliveries.acquire()
+        defer { Self.deliveries.release() }
+        await Self.waitForUnverifiedPaste()
+        guard !Task.isCancelled, url.isFileURL, FileManager.default.isReadableFile(atPath: url.path) else { return .failed }
+        let result = Self.putVoiceNote(url, on: pasteboard, restorer: Self.clipboard) {
+            guard let application, !application.isTerminated, application.processIdentifier != ownProcessIdentifier,
+                  hasAccessibilityPermission,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier else { return false }
+            return Self.sendPasteKeyEvent(to: application)
+        }
+        // File attachments cannot be verified by reading the field's text.
+        if result == .posted {
+            Self.unverifiedPasteSettlesAt = ProcessInfo.processInfo.systemUptime + Self.unverifiedRestoreDelay(activationSeconds: 0)
+        }
+        return result
+    }
+
+    static func putVoiceNote(_ url: URL, on board: NSPasteboard, restorer: ClipboardRestorer,
+                             postPaste: () -> Bool) -> VoiceNoteDelivery {
+        restorer.begin(on: board)
+        board.clearContents()
+        // A plain-text flavour can make a composer insert the path instead.
+        guard board.setString(url.absoluteString, forType: .fileURL) else {
+            restorer.finish(on: board, changeCount: board.changeCount, after: 0)
+            return .failed
+        }
+        markAppGenerated(board, transient: true)
+        let changeCount = board.changeCount
+        restorer.delivered(changeCount: changeCount)
+        guard postPaste() else {
+            restorer.keep()
+            return .copied
+        }
+        restorer.finish(on: board, changeCount: changeCount, after: unverifiedRestoreDelay(activationSeconds: 0))
+        return .posted
     }
 
     /// Returns observed delivery, rather than treating a queued key event as success.

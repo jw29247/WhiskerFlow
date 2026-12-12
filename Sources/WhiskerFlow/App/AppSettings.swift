@@ -34,6 +34,7 @@ final class AppSettings {
     var hotkey: HotkeyTrigger { didSet { defaults.set(hotkey.rawValue, forKey: Keys.hotkey) } }
     /// The key combination used when `hotkey == .custom`.
     var customHotkey: KeyCombo { didSet { persist(customHotkey, key: Keys.customHotkey) } }
+    var voiceNotesEnabled: Bool { didSet { defaults.set(voiceNotesEnabled, forKey: Keys.voiceNotesEnabled) } }
     var recordingMode: RecordingMode { didSet { defaults.set(recordingMode.rawValue, forKey: Keys.recordingMode) } }
     /// Show what is being heard in the HUD while speaking. Display only: the
     /// pasted text always comes from the full decode on release.
@@ -234,6 +235,7 @@ final class AppSettings {
         }
         hotkey = defaults.string(forKey: Keys.hotkey).flatMap(HotkeyTrigger.init) ?? .fn
         customHotkey = Self.loadCustomHotkey(from: defaults) ?? .default
+        voiceNotesEnabled = defaults.object(forKey: Keys.voiceNotesEnabled) as? Bool ?? true
         recordingMode = defaults.string(forKey: Keys.recordingMode).flatMap(RecordingMode.init) ?? .holdToTalk
         liveTranscription = defaults.object(forKey: Keys.liveTranscription) as? Bool ?? true
         pauseMediaWhileDictating = defaults.object(forKey: Keys.pauseMediaWhileDictating) as? Bool ?? true
@@ -428,6 +430,7 @@ final class AppSettings {
         static let languageAutoMigrated = "languageAutoMigrated"
         static let hotkey = "hotkey"
         static let customHotkey = "customHotkey"
+        static let voiceNotesEnabled = "voiceNotesEnabled"
         static let recordingMode = "recordingMode"
         static let liveTranscription = "liveTranscription"
         static let pauseMediaWhileDictating = "pauseMediaWhileDictating"
