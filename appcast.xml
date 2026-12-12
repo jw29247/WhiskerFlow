@@ -9,6 +9,14 @@
     <language>en</language>
     <!-- RELEASES: script/update_appcast.sh inserts new <item> entries directly below this line, newest first. -->
     <item>
+      <title>2.2.0</title>
+      <pubDate>Sat, 12 Dec 2026 20:34:25 +0000</pubDate>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[<p>Hold <strong>Left Shift</strong> on its own until the recording panel appears. Speak, then release to paste a WAV voice note into an app that accepts files. Press Esc to discard it. Your usual dictation shortcut still produces text.</p><p>Voice notes skip transcription and History. You can turn them off in Settings → Dictation.</p><p>Cleanup now offers British or American English. Diagnostics stay on your Mac, and WhiskerFlow no longer sends telemetry or crash reports.</p>]]></description>
+      <enclosure url="https://github.com/jw29247/WhiskerFlow/releases/download/v2.2.0/WhiskerFlow-2.2.0.zip" sparkle:version="29" sparkle:shortVersionString="2.2.0" sparkle:edSignature="322HZpJ9xRkK16W3gKt2hMsIJ/YWJ4Bu9ef3OON41m0HZnfswSM3fZ/NJFcRP0cCltvmi362JZ/FKgxfGRN7Ag==" length="23002266" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>2.1.1</title>
       <pubDate>Sun, 22 Nov 2026 14:32:17 +0000</pubDate>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
