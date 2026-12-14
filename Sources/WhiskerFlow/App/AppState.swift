@@ -169,7 +169,8 @@ final class AppState {
     /// shortcut already has the same key. Dictation and the fixed shortcuts win.
     var voiceNoteShortcutConflict: String? {
         let combo = settings.voiceNoteHotkey
-        if combo == settings.activeHotkeyCombo {
+        let dictation = settings.activeHotkeyCombo
+        if combo == dictation {
             return "\(combo.displayName) is already your dictation shortcut. Choose a different key for voice notes or for dictation."
         }
         let fixed: [(KeyCombo, String)] = [
@@ -178,8 +179,16 @@ final class AppState {
             (Self.selectionShortcut, "gives the Assistant an instruction for selected text"),
             (Self.quickCaptureShortcut, "captures an Assistant draft")
         ]
-        guard let use = fixed.first(where: { $0.0 == combo })?.1 else { return nil }
-        return "\(combo.displayName) already \(use). Choose a different key for voice notes."
+        if let use = fixed.first(where: { $0.0 == combo })?.1 {
+            return "\(combo.displayName) already \(use). Choose a different key for voice notes."
+        }
+        // Holding a modifier-only dictation key starts dictation at once, so
+        // a combination that needs the same modifier can start it instead.
+        if dictation.isModifierOnly, !dictation.modifiers.isEmpty, !combo.isModifierOnly,
+           combo.modifiers.contains(dictation.modifiers) {
+            return "\(combo.displayName) uses the same modifier as your dictation key, \(dictation.displayName), so it can start dictation instead. Choose a voice note key without that modifier, or a different dictation key."
+        }
+        return nil
     }
     private(set) var lastVoiceNote: URL?
     var lastPasteReceipt: PasteDeliveryReceipt?

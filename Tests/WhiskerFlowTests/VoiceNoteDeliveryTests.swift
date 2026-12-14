@@ -152,6 +152,15 @@ final class VoiceNoteDeliveryTests: XCTestCase {
         XCTAssertFalse(state.voiceNoteShortcutAvailable)
         XCTAssertEqual(state.voiceNoteShortcutConflict?.contains("meeting recording"), true)
 
+        let optionV = KeyCombo(keyCode: 9, modifiers: .option)
+        state.settings.voiceNoteHotkey = optionV
+        state.settings.hotkey = .fn
+        XCTAssertNil(state.voiceNoteShortcutConflict, "a combination never includes fn")
+        state.settings.hotkey = .rightOption
+        XCTAssertEqual(state.voiceNoteShortcutConflict?.contains("same modifier as your dictation key, Right ⌥"), true)
+        state.settings.voiceNoteHotkey = KeyCombo(keyCode: 9, modifiers: .control)
+        XCTAssertNil(state.voiceNoteShortcutConflict)
+
         let fn = try XCTUnwrap(HotkeyTrigger.fn.presetCombo)
         state.settings.hotkey = .rightCommand
         XCTAssertEqual(state.globeKeyShortcut, HotkeyTrigger.rightCommand.presetCombo)
