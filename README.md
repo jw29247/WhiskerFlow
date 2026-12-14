@@ -68,15 +68,16 @@ Accessibility permissions (Accessibility is what lets WhiskerFlow paste at the c
 2. Speak. A floating HUD shows the live input level.
 3. Release. The transcript is pasted at your cursor (or copied — your choice).
 
-For a **voice note**, focus a message box that accepts files. Hold **Left Shift**
+For a **voice note**, focus a message box that accepts files. Hold **Right Shift**
 on its own until you see "Recording voice note", then speak. Release to paste the
-WAV file. You decide when to send it. Press Esc while holding Shift to discard it.
+WAV file. You decide when to send it. Press Esc while holding the key to discard it.
 
-Voice notes always use hold-to-record, even when dictation uses tap mode. You can
-turn them off in **Settings → Dictation**. If you use Left Shift for dictation,
-your existing shortcut takes priority. The **Copy to clipboard only** setting
-also applies to voice notes. If an app ignores the paste, open **Dictate** to
-copy the latest file again or show it in Finder.
+Voice notes always use hold-to-record, even when dictation uses tap mode. Choose a
+different key (a modifier on its own, a function key or a key combination) or turn
+voice notes off in **Settings → Dictation**. If dictation or another WhiskerFlow
+shortcut already uses that key, it takes priority. The **Copy to clipboard only**
+setting also applies to voice notes. If an app ignores the paste, open **Dictate**
+to copy the latest file again or show it in Finder.
 
 Open the main window for searchable history, inline editing, retry of failed runs,
 and Insights (lifetime words, speaking speed, streaks and activity). Choose how long

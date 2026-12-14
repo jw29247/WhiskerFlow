@@ -9,6 +9,8 @@ public enum RegisteredShortcut: UInt32, CaseIterable, Sendable {
     case meeting = 2
     /// Plain Escape, only while a dictation is opening or recording.
     case discard = 3
+    /// The voice note shortcut, when it is a key or key combination.
+    case voiceNote = 4
 }
 
 /// Registers and unregisters system hot keys. The app's adapter wraps
@@ -31,6 +33,9 @@ public enum RegisteredShortcutAction: Equatable, Sendable {
     case toggleMeeting
     /// Discard the dictation in progress.
     case discard
+    /// Feed the voice note shortcut, which waits out a short hold before it
+    /// starts recording.
+    case voiceNote(pressed: Bool)
 }
 
 /// Decides which shortcuts are registered at any moment and what their events
@@ -43,6 +48,8 @@ public enum RegisteredShortcutAction: Equatable, Sendable {
 ///   never registered and stays on the observing monitors;
 /// - the meeting shortcut, unless the dictation shortcut is the same key
 ///   combination (dictation wins, as it does for the Assistant shortcuts);
+/// - the voice note shortcut, when there is one and Carbon can express it,
+///   unless the dictation or meeting shortcut is the same key combination;
 /// - plain Escape, only while `isDiscardWindowOpen`.
 ///
 /// Nothing is registered before `start()`, after `stop()` or while suspended
@@ -59,6 +66,8 @@ public final class RegisteredShortcutController {
     public var onChange: (() -> Void)?
 
     public private(set) var dictationCombo: KeyCombo
+    /// Nil while voice notes are off or their shortcut clashes with another.
+    public private(set) var voiceNoteCombo: KeyCombo?
     public private(set) var isStarted = false
     public private(set) var isSuspended = false
     public private(set) var isDiscardWindowOpen = false
@@ -69,10 +78,13 @@ public final class RegisteredShortcutController {
     /// arrived, so a repeated pressed event never acts twice.
     private var held: Set<RegisteredShortcut> = []
 
-    public init(registrar: ShortcutRegistrar, dictationCombo: KeyCombo, meetingCombo: KeyCombo) {
+    public init(
+        registrar: ShortcutRegistrar, dictationCombo: KeyCombo, meetingCombo: KeyCombo, voiceNoteCombo: KeyCombo? = nil
+    ) {
         self.registrar = registrar
         self.dictationCombo = dictationCombo
         self.meetingCombo = meetingCombo
+        self.voiceNoteCombo = voiceNoteCombo
     }
 
     /// Whether Carbon can register this combo. It has no fn modifier and no
@@ -105,6 +117,12 @@ public final class RegisteredShortcutController {
         reconcile()
     }
 
+    public func setVoiceNoteCombo(_ combo: KeyCombo?) {
+        guard combo != voiceNoteCombo else { return }
+        voiceNoteCombo = combo
+        reconcile()
+    }
+
     public func setSuspended(_ suspended: Bool) {
         guard suspended != isSuspended else { return }
         isSuspended = suspended
@@ -125,7 +143,13 @@ public final class RegisteredShortcutController {
         var wanted: [RegisteredShortcut: KeyCombo] = [:]
         if Self.canRegister(dictationCombo) { wanted[.dictation] = dictationCombo }
         if meetingCombo != dictationCombo, Self.canRegister(meetingCombo) { wanted[.meeting] = meetingCombo }
-        if isDiscardWindowOpen, Self.escape != dictationCombo { wanted[.discard] = Self.escape }
+        if let voiceNoteCombo, voiceNoteCombo != dictationCombo, voiceNoteCombo != meetingCombo,
+           Self.canRegister(voiceNoteCombo) {
+            wanted[.voiceNote] = voiceNoteCombo
+        }
+        if isDiscardWindowOpen, Self.escape != dictationCombo, Self.escape != voiceNoteCombo {
+            wanted[.discard] = Self.escape
+        }
         return wanted
     }
 
@@ -143,6 +167,7 @@ public final class RegisteredShortcutController {
         case .dictation: return .dictation(pressed: pressed)
         case .meeting: return pressed ? .toggleMeeting : nil
         case .discard: return pressed ? .discard : nil
+        case .voiceNote: return .voiceNote(pressed: pressed)
         }
     }
 

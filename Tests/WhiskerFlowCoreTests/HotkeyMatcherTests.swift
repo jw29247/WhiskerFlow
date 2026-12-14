@@ -96,6 +96,17 @@ final class HotkeyMatcherTests: XCTestCase {
         XCTAssertEqual(option.handleFlags(keyCode: 61, modifiers: [.option, KeyModifiers(rawValue: 0x20)]), false)
     }
 
+    func testMirrorKeyIsReadFromTheOtherSidesDeviceBit() {
+        let bothShifts = KeyModifiers(rawValue: KeyModifiers.shift.rawValue | 0x0002 | 0x0004)
+        let rightShiftOnly = KeyModifiers(rawValue: KeyModifiers.shift.rawValue | 0x0004)
+        XCTAssertTrue(HotkeyMatcher.isMirrorKeyHeld(of: 60, modifiers: bothShifts))
+        XCTAssertFalse(HotkeyMatcher.isMirrorKeyHeld(of: 60, modifiers: rightShiftOnly))
+        XCTAssertTrue(HotkeyMatcher.isMirrorKeyHeld(of: 56, modifiers: rightShiftOnly))
+        XCTAssertTrue(HotkeyMatcher.isMirrorKeyHeld(of: 61, modifiers: KeyModifiers(rawValue: KeyModifiers.option.rawValue | 0x0020)))
+        XCTAssertFalse(HotkeyMatcher.isMirrorKeyHeld(of: 60, modifiers: .shift), "no device bits, no side")
+        XCTAssertFalse(HotkeyMatcher.isMirrorKeyHeld(of: 63, modifiers: KeyModifiers(rawValue: 0x207F)), "fn has no other side")
+    }
+
     func testKeyEventsIgnoredForModifierOnlyCombo() {
         var matcher = HotkeyMatcher(combo: KeyCombo(keyCode: rightCommand, modifiers: .command, isModifierOnly: true))
         XCTAssertNil(matcher.handleKey(keyCode: dKey, modifiers: .command, isKeyDown: true, isRepeat: false))

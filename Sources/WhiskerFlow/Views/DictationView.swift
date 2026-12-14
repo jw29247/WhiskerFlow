@@ -41,7 +41,7 @@ struct DictationView: View {
                         if appState.voiceNoteShortcutAvailable, !appState.isRecording {
                             HStack(spacing: 8) {
                                 Text("Hold")
-                                FlowKeycap(title: "Left Shift", compact: true)
+                                FlowKeycap(title: appState.settings.voiceNoteHotkey.displayName, compact: true)
                                 Text("to record a voice note")
                             }
                             .font(FlowStyle.callout)

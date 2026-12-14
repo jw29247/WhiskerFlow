@@ -104,6 +104,33 @@ final class RegisteredShortcutControllerTests: XCTestCase {
         XCTAssertFalse(controller.isRegistered(.meeting))
     }
 
+    func testVoiceNoteKeyCombinationIsRegisteredUnlessAnotherShortcutHasIt() {
+        let f13 = KeyCombo(keyCode: 105)
+        let rightShift = KeyCombo(keyCode: 60, modifiers: .shift, isModifierOnly: true)
+        let registrar = FakeShortcutRegistrar()
+        let controller = RegisteredShortcutController(
+            registrar: registrar, dictationCombo: fn, meetingCombo: meeting, voiceNoteCombo: rightShift
+        )
+        controller.start()
+        XCTAssertEqual(registrar.active, [.meeting: meeting], "a modifier on its own stays observed")
+
+        controller.setVoiceNoteCombo(f13)
+        XCTAssertEqual(registrar.active, [.meeting: meeting, .voiceNote: f13])
+        XCTAssertEqual(controller.handle(.voiceNote, pressed: true), .voiceNote(pressed: true))
+        XCTAssertNil(controller.handle(.voiceNote, pressed: true), "a repeated press acts once")
+        XCTAssertEqual(controller.handle(.voiceNote, pressed: false), .voiceNote(pressed: false))
+
+        controller.setDictationCombo(f13)
+        XCTAssertEqual(registrar.active, [.dictation: f13, .meeting: meeting], "dictation owns the key")
+        controller.setDictationCombo(fn)
+        controller.setVoiceNoteCombo(meeting)
+        XCTAssertEqual(registrar.active, [.meeting: meeting])
+        controller.setVoiceNoteCombo(f13)
+        controller.setVoiceNoteCombo(nil)
+        XCTAssertEqual(registrar.active, [.meeting: meeting])
+        XCTAssertNil(controller.handle(.voiceNote, pressed: true))
+    }
+
     func testStopUnregistersEverything() {
         let (controller, registrar) = make(f5)
         controller.start()
