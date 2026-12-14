@@ -113,6 +113,15 @@ struct SettingsView: View {
                     } else {
                         Text(voiceNoteShortcutHelp)
                             .font(.caption).foregroundStyle(.secondary)
+                        if appState.settings.voiceNoteHotkey == HotkeyTrigger.fn.presetCombo {
+                            Text("While WhiskerFlow is running, Fn is reserved for voice notes. Your macOS Globe-key action returns when you choose another key or quit.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if appState.hasGlobeKeyConflict {
+                                Label("macOS still has a competing Fn action. Set “Press 🌐 key to” to Do Nothing.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption).foregroundStyle(FlowStyle.warning)
+                                Button("Open Keyboard Settings") { SystemSettingsLink.open(SystemSettingsLink.keyboard) }
+                            }
+                        }
                     }
                 }
 

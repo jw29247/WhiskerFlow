@@ -1855,10 +1855,18 @@ final class AppState {
         secureInputMonitor?.refresh()
     }
 
+    /// The shortcut that decides whether Fn/Globe is reserved: the voice note
+    /// key when it is Fn and in use, otherwise the dictation shortcut.
+    var globeKeyShortcut: KeyCombo {
+        let fn = HotkeyTrigger.fn.presetCombo
+        return voiceNoteShortcutAvailable && settings.voiceNoteHotkey == fn ? settings.voiceNoteHotkey : settings.activeHotkeyCombo
+    }
+
     private func configureGlobeKeyShortcut() {
-        let ready = globeKeyShortcutOverride.update(shortcut: settings.activeHotkeyCombo)
-        hasGlobeKeyConflict = !ready && settings.activeHotkeyCombo == HotkeyTrigger.fn.presetCombo
-        if !ready { logger.error("Could not update the macOS Globe-key action for the dictation shortcut") }
+        let shortcut = globeKeyShortcut
+        let ready = globeKeyShortcutOverride.update(shortcut: shortcut)
+        hasGlobeKeyConflict = !ready && shortcut == HotkeyTrigger.fn.presetCombo
+        if !ready { logger.error("Could not update the macOS Globe-key action for the Fn shortcut") }
     }
 
     func bookmarkMeeting() {

@@ -152,9 +152,17 @@ final class VoiceNoteDeliveryTests: XCTestCase {
         XCTAssertFalse(state.voiceNoteShortcutAvailable)
         XCTAssertEqual(state.voiceNoteShortcutConflict?.contains("meeting recording"), true)
 
+        let fn = try XCTUnwrap(HotkeyTrigger.fn.presetCombo)
+        state.settings.hotkey = .rightCommand
+        XCTAssertEqual(state.globeKeyShortcut, HotkeyTrigger.rightCommand.presetCombo)
+        state.settings.voiceNoteHotkey = fn
+        XCTAssertEqual(state.globeKeyShortcut, fn, "Fn for voice notes is reserved like Fn for dictation")
+        state.settings.voiceNotesEnabled = false
+        XCTAssertEqual(state.globeKeyShortcut, HotkeyTrigger.rightCommand.presetCombo)
+
         state.settings.voiceNoteHotkey = leftShift
         state.settings.hotkey = .fn
-        state.settings.voiceNotesEnabled = false
+        XCTAssertEqual(state.globeKeyShortcut, fn)
         let reloaded = try makeState()
         XCTAssertFalse(reloaded.voiceNoteShortcutAvailable)
         XCTAssertEqual(reloaded.settings.voiceNoteHotkey, leftShift)

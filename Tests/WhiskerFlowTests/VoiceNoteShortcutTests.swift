@@ -127,6 +127,35 @@ final class VoiceNoteShortcutTests: XCTestCase {
         XCTAssertTrue(VoiceNoteShortcut.mightBeHeld(f13, flags: []), "a key's own state can't be read")
     }
 
+    /// The discard key is plain Esc, so Esc pressed with the combination's
+    /// modifiers still down has to be caught here, before or after the start.
+    func testEscWhileHoldingACombinationDiscardsIt() async {
+        var actions: [VoiceNoteShortcut.Action] = []
+        let combo = KeyCombo(keyCode: 9, modifiers: [.control, .option])
+        let shortcut = VoiceNoteShortcut(combo: combo, sleep: { _ in }) { actions.append($0) }
+        for registered in [false, true] {
+            actions.removeAll()
+            shortcut.isRegistered = registered
+            let press = {
+                if registered {
+                    shortcut.registeredHotKey(pressed: true)
+                } else {
+                    shortcut.keyEvent(keyCode: 9, modifiers: [.control, .option], isKeyDown: true, isRepeat: false)
+                }
+            }
+            press()
+            shortcut.keyEvent(keyCode: 53, modifiers: [.control, .option], isKeyDown: true, isRepeat: false)
+            XCTAssertNil(shortcut.pending, "Esc during the hold delay")
+            if registered { shortcut.registeredHotKey(pressed: false) }
+            press()
+            await shortcut.pending?.value
+            shortcut.keyEvent(keyCode: 53, modifiers: [.control, .option], isKeyDown: true, isRepeat: false)
+            shortcut.flagsChanged(keyCode: 58, modifiers: .control, mouseButtonDown: false)
+            if registered { shortcut.registeredHotKey(pressed: false) }
+            XCTAssertEqual(actions, [.start, .discard])
+        }
+    }
+
     func testARegisteredKeyIsFedOnlyByTheSystemHotKey() async {
         var actions: [VoiceNoteShortcut.Action] = []
         let shortcut = VoiceNoteShortcut(combo: f13, sleep: { _ in }) { actions.append($0) }

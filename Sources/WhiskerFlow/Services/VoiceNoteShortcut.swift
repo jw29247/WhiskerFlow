@@ -66,10 +66,12 @@ final class VoiceNoteShortcut {
     }
 
     /// A key going down or up. Any key turns a modifier held on its own into
-    /// typing or a shortcut.
+    /// typing or a shortcut. Esc discards a held key or combination even with
+    /// its modifiers still down, which the plain-Esc discard key would ignore.
     func keyEvent(keyCode: UInt16, modifiers: KeyModifiers, isKeyDown: Bool, isRepeat: Bool) {
         guard isEnabled else { return }
-        guard !combo.isModifierOnly else {
+        let isEscape = isKeyDown && keyCode == HotkeyMatcher.escapeKeyCode && keyCode != combo.keyCode
+        guard !combo.isModifierOnly, !isEscape else {
             cancel()
             return
         }
