@@ -9,6 +9,14 @@
     <language>en</language>
     <!-- RELEASES: script/update_appcast.sh inserts new <item> entries directly below this line, newest first. -->
     <item>
+      <title>2.3.0</title>
+      <pubDate>Mon, 14 Dec 2026 09:13:10 +0000</pubDate>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[Choose your own voice note key in Settings → Dictation. It now defaults to Right Shift.]]></description>
+      <enclosure url="https://github.com/jw29247/WhiskerFlow/releases/download/v2.3.0/WhiskerFlow-2.3.0.zip" sparkle:version="30" sparkle:shortVersionString="2.3.0" sparkle:edSignature="BbwwBan8fWjJdWZ1lB96OKS+n7IlUTktzYuPZkjS4q4E7XwJimiTdxaONTW5hJSltqraJ14t3kWodiNGG3EvAA==" length="23007519" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>2.2.0</title>
       <pubDate>Sat, 12 Dec 2026 20:34:25 +0000</pubDate>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
