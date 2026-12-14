@@ -35,6 +35,8 @@ final class AppSettings {
     /// The key combination used when `hotkey == .custom`.
     var customHotkey: KeyCombo { didSet { persist(customHotkey, key: Keys.customHotkey) } }
     var voiceNotesEnabled: Bool { didSet { defaults.set(voiceNotesEnabled, forKey: Keys.voiceNotesEnabled) } }
+    /// The key held to record a voice note. Right ⇧ until the user records another.
+    var voiceNoteHotkey: KeyCombo { didSet { persist(voiceNoteHotkey, key: Keys.voiceNoteHotkey) } }
     var recordingMode: RecordingMode { didSet { defaults.set(recordingMode.rawValue, forKey: Keys.recordingMode) } }
     /// Show what is being heard in the HUD while speaking. Display only: the
     /// pasted text always comes from the full decode on release.
@@ -234,8 +236,9 @@ final class AppSettings {
             defaults.set(derived.rawValue, forKey: Keys.cleanupVariety)
         }
         hotkey = defaults.string(forKey: Keys.hotkey).flatMap(HotkeyTrigger.init) ?? .fn
-        customHotkey = Self.loadCustomHotkey(from: defaults) ?? .default
+        customHotkey = Self.loadKeyCombo(from: defaults, key: Keys.customHotkey) ?? .default
         voiceNotesEnabled = defaults.object(forKey: Keys.voiceNotesEnabled) as? Bool ?? true
+        voiceNoteHotkey = Self.loadKeyCombo(from: defaults, key: Keys.voiceNoteHotkey) ?? VoiceNoteShortcut.defaultCombo
         recordingMode = defaults.string(forKey: Keys.recordingMode).flatMap(RecordingMode.init) ?? .holdToTalk
         liveTranscription = defaults.object(forKey: Keys.liveTranscription) as? Bool ?? true
         pauseMediaWhileDictating = defaults.object(forKey: Keys.pauseMediaWhileDictating) as? Bool ?? true
@@ -406,8 +409,8 @@ final class AppSettings {
         return try? JSONDecoder().decode(FormattingOptions.self, from: data)
     }
 
-    private static func loadCustomHotkey(from defaults: UserDefaults) -> KeyCombo? {
-        guard let data = defaults.data(forKey: Keys.customHotkey) else { return nil }
+    private static func loadKeyCombo(from defaults: UserDefaults, key: String) -> KeyCombo? {
+        guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(KeyCombo.self, from: data)
     }
 
@@ -431,6 +434,7 @@ final class AppSettings {
         static let hotkey = "hotkey"
         static let customHotkey = "customHotkey"
         static let voiceNotesEnabled = "voiceNotesEnabled"
+        static let voiceNoteHotkey = "voiceNoteHotkey"
         static let recordingMode = "recordingMode"
         static let liveTranscription = "liveTranscription"
         static let pauseMediaWhileDictating = "pauseMediaWhileDictating"

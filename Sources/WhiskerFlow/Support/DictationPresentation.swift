@@ -45,7 +45,9 @@ struct DictationPresentation {
 
     var gesture: String { appState.settings.recordingMode == .holdToTalk ? "Hold" : "Press" }
     var finish: String { appState.isRecordingVoiceNote || appState.settings.recordingMode == .holdToTalk ? "Release" : "Press again" }
-    var recordingKey: String { appState.isRecordingVoiceNote ? "Left Shift" : appState.settings.hotkeyDisplayName }
+    var recordingKey: String {
+        appState.isRecordingVoiceNote ? appState.settings.voiceNoteHotkey.displayName : appState.settings.hotkeyDisplayName
+    }
     var deliveryDescription: String {
         if appState.isRecordingVoiceNote {
             return appState.settings.delivery == .pasteAtCursor

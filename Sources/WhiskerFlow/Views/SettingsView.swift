@@ -59,6 +59,12 @@ struct SettingsView: View {
         }
     }
 
+    private var voiceNoteShortcutHelp: String {
+        let combo = appState.settings.voiceNoteHotkey
+        let hold = combo.isModifierOnly ? "Hold \(combo.displayName) on its own" : "Hold \(combo.displayName)"
+        return "\(hold) until the panel appears. Release to paste a WAV file, or press Esc to discard it. Voice notes follow your Output setting and stay out of History."
+    }
+
     private var dictationTab: some View {
         Form {
             Section("Recording") {
@@ -91,15 +97,31 @@ struct SettingsView: View {
                     ForEach(RecordingMode.allCases) { Text($0.displayName).tag($0) }
                 }
 
-                Toggle("Hold Left Shift to record a voice note", isOn: $appState.settings.voiceNotesEnabled)
+                Toggle("Record voice notes", isOn: $appState.settings.voiceNotesEnabled)
                     .onChange(of: appState.settings.voiceNotesEnabled) { _, _ in appState.reloadHotkey() }
                 if appState.settings.voiceNotesEnabled {
-                    if appState.voiceNoteShortcutAvailable {
-                        Text("Hold Left Shift on its own until the panel appears. Release to paste a WAV file, or press Esc to discard it. Voice notes follow your Output setting and stay out of History.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Label("Left Shift is already your dictation shortcut. Choose a different dictation key to use voice notes.", systemImage: "exclamationmark.triangle.fill")
+                    LabeledContent("Voice note shortcut") {
+                        KeyRecorderView(
+                            combo: $appState.settings.voiceNoteHotkey,
+                            onChange: { appState.reloadHotkey() },
+                            onRecordingChange: { appState.setHotkeyCaptureActive($0) }
+                        )
+                    }
+                    if let conflict = appState.voiceNoteShortcutConflict {
+                        Label(conflict, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption).foregroundStyle(FlowStyle.warning)
+                    } else {
+                        Text(voiceNoteShortcutHelp)
+                            .font(.caption).foregroundStyle(.secondary)
+                        if appState.settings.voiceNoteHotkey == HotkeyTrigger.fn.presetCombo {
+                            Text("While WhiskerFlow is running, Fn is reserved for voice notes. Your macOS Globe-key action returns when you choose another key or quit.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if appState.hasGlobeKeyConflict {
+                                Label("macOS still has a competing Fn action. Set “Press 🌐 key to” to Do Nothing.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption).foregroundStyle(FlowStyle.warning)
+                                Button("Open Keyboard Settings") { SystemSettingsLink.open(SystemSettingsLink.keyboard) }
+                            }
+                        }
                     }
                 }
 

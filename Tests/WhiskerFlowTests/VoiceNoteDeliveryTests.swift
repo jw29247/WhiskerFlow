@@ -134,15 +134,47 @@ final class VoiceNoteDeliveryTests: XCTestCase {
         for url in [recent, unrelated, folder] { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path)) }
     }
 
-    func testVoiceNotesRespectShortcutConflictsAndTheSavedSwitch() throws {
+    func testVoiceNotesRespectShortcutConflictsAndTheSavedSettings() throws {
         let state = try makeState()
+        XCTAssertEqual(state.settings.voiceNoteHotkey, KeyCombo(keyCode: 60, modifiers: .shift, isModifierOnly: true))
+        XCTAssertEqual(state.settings.voiceNoteHotkey.displayName, "Right ⇧")
         XCTAssertTrue(state.voiceNoteShortcutAvailable)
-        state.settings.customHotkey = VoiceNoteShortcut.combo
+        XCTAssertNil(state.voiceNoteShortcutConflict)
+        state.settings.customHotkey = VoiceNoteShortcut.defaultCombo
         state.settings.hotkey = .custom
         XCTAssertFalse(state.voiceNoteShortcutAvailable)
+        XCTAssertEqual(state.voiceNoteShortcutConflict?.hasPrefix("Right ⇧ is already your dictation shortcut"), true)
+
+        let leftShift = KeyCombo(keyCode: 56, modifiers: .shift, isModifierOnly: true)
+        state.settings.voiceNoteHotkey = leftShift
+        XCTAssertTrue(state.voiceNoteShortcutAvailable)
+        state.settings.voiceNoteHotkey = AppState.meetingShortcut
+        XCTAssertFalse(state.voiceNoteShortcutAvailable)
+        XCTAssertEqual(state.voiceNoteShortcutConflict?.contains("meeting recording"), true)
+
+        let optionV = KeyCombo(keyCode: 9, modifiers: .option)
+        state.settings.voiceNoteHotkey = optionV
         state.settings.hotkey = .fn
+        XCTAssertNil(state.voiceNoteShortcutConflict, "a combination never includes fn")
+        state.settings.hotkey = .rightOption
+        XCTAssertEqual(state.voiceNoteShortcutConflict?.contains("same modifier as your dictation key, Right ⌥"), true)
+        state.settings.voiceNoteHotkey = KeyCombo(keyCode: 9, modifiers: .control)
+        XCTAssertNil(state.voiceNoteShortcutConflict)
+
+        let fn = try XCTUnwrap(HotkeyTrigger.fn.presetCombo)
+        state.settings.hotkey = .rightCommand
+        XCTAssertEqual(state.globeKeyShortcut, HotkeyTrigger.rightCommand.presetCombo)
+        state.settings.voiceNoteHotkey = fn
+        XCTAssertEqual(state.globeKeyShortcut, fn, "Fn for voice notes is reserved like Fn for dictation")
         state.settings.voiceNotesEnabled = false
-        XCTAssertFalse(try makeState().voiceNoteShortcutAvailable)
+        XCTAssertEqual(state.globeKeyShortcut, HotkeyTrigger.rightCommand.presetCombo)
+
+        state.settings.voiceNoteHotkey = leftShift
+        state.settings.hotkey = .fn
+        XCTAssertEqual(state.globeKeyShortcut, fn)
+        let reloaded = try makeState()
+        XCTAssertFalse(reloaded.voiceNoteShortcutAvailable)
+        XCTAssertEqual(reloaded.settings.voiceNoteHotkey, leftShift)
     }
 
     func testReleaseWhilePreparingNeverStartsDictationOrChangesTheClipboard() async throws {

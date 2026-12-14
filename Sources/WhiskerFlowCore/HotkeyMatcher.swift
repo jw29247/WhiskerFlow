@@ -107,6 +107,18 @@ public struct HotkeyMatcher {
         return modifiers.rawValue & side != 0
     }
 
+    /// Whether the same modifier on the other side of the keyboard is down
+    /// (Left ⇧ for Right ⇧, and so on), from the side-specific device bits.
+    /// False for events without them, and for fn, which has no other side.
+    public static func isMirrorKeyHeld(of keyCode: UInt16, modifiers: KeyModifiers) -> Bool {
+        guard let mirror = mirrorKeyCodes[keyCode], let side = deviceSideMasks[mirror] else { return false }
+        return modifiers.rawValue & side != 0
+    }
+
+    private static let mirrorKeyCodes: [UInt16: UInt16] = [
+        54: 55, 55: 54, 56: 60, 60: 56, 58: 61, 61: 58, 59: 62, 62: 59
+    ]
+
     /// `NX_DEVICE*KEYMASK` bits carried in the low word of `NSEvent.ModifierFlags`.
     private static let deviceSideMasks: [UInt16: UInt] = [
         59: 0x0001, 56: 0x0002, 60: 0x0004, 55: 0x0008,

@@ -6,7 +6,8 @@ import WhiskerFlowCore
 /// Watches for the configured push-to-talk key globally and locally, reporting
 /// pressed/released transitions. Mode (hold vs toggle) is interpreted by the caller.
 ///
-/// Translates `NSEvent`s for the dictation matcher and optional voice note shortcut.
+/// Translates `NSEvent`s for the dictation matcher and the optional voice note
+/// shortcut, whose key the user chooses.
 @MainActor
 final class HotkeyMonitor {
     private let onChange: (Bool) -> Void
@@ -162,10 +163,14 @@ final class HotkeyMonitor {
     /// Internal, not private, so tests can feed a synthetic event.
     func handleKey(_ event: NSEvent, source: String) {
         guard !isSuspended else { return }
-        voiceNoteShortcut?.cancel()
-        guard event.type == .keyDown || event.type == .keyUp else { return }
+        guard event.type == .keyDown || event.type == .keyUp else {
+            voiceNoteShortcut?.pointerEvent()
+            return
+        }
         let modifiers = KeyModifiers(rawValue: UInt(event.modifierFlags.rawValue))
         let isKeyDown = event.type == .keyDown
+        voiceNoteShortcut?.keyEvent(keyCode: event.keyCode, modifiers: modifiers,
+                                    isKeyDown: isKeyDown, isRepeat: event.isARepeat)
         if !isRegistered {
             emitIfChanged(matcher.handleKey(
                 keyCode: event.keyCode,

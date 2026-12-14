@@ -163,7 +163,32 @@ final class AppState {
     private var voiceNoteSession: UUID?
     var isRecordingVoiceNote: Bool { voiceNoteSession != nil }
     var voiceNoteShortcutAvailable: Bool {
-        settings.voiceNotesEnabled && settings.activeHotkeyCombo != VoiceNoteShortcut.combo
+        settings.voiceNotesEnabled && voiceNoteShortcutConflict == nil
+    }
+    /// Why the voice note shortcut can't be used: another WhiskerFlow
+    /// shortcut already has the same key. Dictation and the fixed shortcuts win.
+    var voiceNoteShortcutConflict: String? {
+        let combo = settings.voiceNoteHotkey
+        let dictation = settings.activeHotkeyCombo
+        if combo == dictation {
+            return "\(combo.displayName) is already your dictation shortcut. Choose a different key for voice notes or for dictation."
+        }
+        let fixed: [(KeyCombo, String)] = [
+            (Self.meetingShortcut, "starts and stops meeting recording"),
+            (Self.bookmarkShortcut, "bookmarks a meeting"),
+            (Self.selectionShortcut, "gives the Assistant an instruction for selected text"),
+            (Self.quickCaptureShortcut, "captures an Assistant draft")
+        ]
+        if let use = fixed.first(where: { $0.0 == combo })?.1 {
+            return "\(combo.displayName) already \(use). Choose a different key for voice notes."
+        }
+        // Holding a modifier-only dictation key starts dictation at once, so
+        // a combination that needs the same modifier can start it instead.
+        if dictation.isModifierOnly, !dictation.modifiers.isEmpty, !combo.isModifierOnly,
+           combo.modifiers.contains(dictation.modifiers) {
+            return "\(combo.displayName) uses the same modifier as your dictation key, \(dictation.displayName), so it can start dictation instead. Choose a voice note key without that modifier, or a different dictation key."
+        }
+        return nil
     }
     private(set) var lastVoiceNote: URL?
     var lastPasteReceipt: PasteDeliveryReceipt?
@@ -862,9 +887,13 @@ final class AppState {
     func reloadHotkey() {
         guard !UIPreview.isEnabled, let hotkeyMonitor else { return }
         configureGlobeKeyShortcut()
-        hotkeyMonitor.voiceNoteShortcut?.isEnabled = voiceNoteShortcutAvailable
+        if let notes = hotkeyMonitor.voiceNoteShortcut {
+            notes.combo = settings.voiceNoteHotkey
+            notes.isEnabled = voiceNoteShortcutAvailable
+        }
         hotkeyMonitor.update(combo: settings.activeHotkeyCombo)
         registeredShortcuts?.setDictationCombo(settings.activeHotkeyCombo)
+        registeredShortcuts?.setVoiceNoteCombo(voiceNoteShortcutAvailable ? settings.voiceNoteHotkey : nil)
     }
 
     func warmUpMeetingEngine() {
@@ -1712,10 +1741,11 @@ final class AppState {
         }
         #endif
         configureGlobeKeyShortcut()
-        let notes = VoiceNoteShortcut { [weak self] action in
+        let notes = VoiceNoteShortcut(combo: settings.voiceNoteHotkey) { [weak self] action in
+            guard let self else { return }
             // The system can hide a release while the hold timer is pending.
-            if action == .start, !NSEvent.modifierFlags.contains(.shift) || SecureInputMonitor.isHeldByAnotherProcess() { return }
-            self?.handleVoiceNote(action)
+            if action == .start, !self.voiceNoteKeyMightBeHeld() { return }
+            self.handleVoiceNote(action)
         }
         notes.isEnabled = voiceNoteShortcutAvailable
         let monitor = HotkeyMonitor(combo: settings.activeHotkeyCombo, voiceNoteShortcut: notes) { [weak self] pressed in
@@ -1764,7 +1794,8 @@ final class AppState {
     private func startRegisteredShortcuts() {
         let registrar = CarbonHotKeyRegistrar()
         let shortcuts = RegisteredShortcutController(
-            registrar: registrar, dictationCombo: settings.activeHotkeyCombo, meetingCombo: Self.meetingShortcut
+            registrar: registrar, dictationCombo: settings.activeHotkeyCombo, meetingCombo: Self.meetingShortcut,
+            voiceNoteCombo: voiceNoteShortcutAvailable ? settings.voiceNoteHotkey : nil
         )
         registrar.onEvent = { [weak self] shortcut, pressed, eventTime in
             guard let self, let action = self.registeredShortcuts?.handle(shortcut, pressed: pressed) else { return }
@@ -1772,10 +1803,12 @@ final class AppState {
             case .dictation(let pressed): self.hotkeyMonitor?.handleRegisteredHotKey(pressed: pressed, eventTime: eventTime)
             case .toggleMeeting: self.toggleMeetingCapture(keyPressedAt: eventTime)
             case .discard: self.discardDictation()
+            case .voiceNote(let pressed): self.hotkeyMonitor?.voiceNoteShortcut?.registeredHotKey(pressed: pressed)
             }
         }
         shortcuts.onChange = { [weak self, weak shortcuts] in
             self?.hotkeyMonitor?.setRegistered(shortcuts?.isRegistered(.dictation) ?? false)
+            self?.hotkeyMonitor?.voiceNoteShortcut?.isRegistered = shortcuts?.isRegistered(.voiceNote) ?? false
             self?.updateSecureInputNotice()
         }
         recordingCoordinator.onPhaseChange = { [weak self] _ in
@@ -1803,11 +1836,13 @@ final class AppState {
         hotKeyRegistrar?.invalidate()
         hotKeyRegistrar = nil
         hotkeyMonitor?.setRegistered(false)
+        hotkeyMonitor?.voiceNoteShortcut?.isRegistered = false
     }
 
     private func startSecureInputMonitor() {
         let monitor = SecureInputMonitor { [weak self] held in
-            if held { self?.hotkeyMonitor?.voiceNoteShortcut?.cancel() }
+            // Secure Input hides an observed key's events, its release included.
+            if held, let notes = self?.hotkeyMonitor?.voiceNoteShortcut, !notes.isRegistered { notes.cancel() }
             self?.secureInputHeldElsewhere = held
             self?.updateSecureInputNotice()
         }
@@ -1829,10 +1864,18 @@ final class AppState {
         secureInputMonitor?.refresh()
     }
 
+    /// The shortcut that decides whether Fn/Globe is reserved: the voice note
+    /// key when it is Fn and in use, otherwise the dictation shortcut.
+    var globeKeyShortcut: KeyCombo {
+        let fn = HotkeyTrigger.fn.presetCombo
+        return voiceNoteShortcutAvailable && settings.voiceNoteHotkey == fn ? settings.voiceNoteHotkey : settings.activeHotkeyCombo
+    }
+
     private func configureGlobeKeyShortcut() {
-        let ready = globeKeyShortcutOverride.update(shortcut: settings.activeHotkeyCombo)
-        hasGlobeKeyConflict = !ready && settings.activeHotkeyCombo == HotkeyTrigger.fn.presetCombo
-        if !ready { logger.error("Could not update the macOS Globe-key action for the dictation shortcut") }
+        let shortcut = globeKeyShortcut
+        let ready = globeKeyShortcutOverride.update(shortcut: shortcut)
+        hasGlobeKeyConflict = !ready && shortcut == HotkeyTrigger.fn.presetCombo
+        if !ready { logger.error("Could not update the macOS Globe-key action for the Fn shortcut") }
     }
 
     func bookmarkMeeting() {
@@ -2203,6 +2246,19 @@ final class AppState {
         }
     }
 
+    /// Whether the voice note key could still be down. Secure Input hides an
+    /// observed key's release, so the key counts as up while it is on.
+    private func voiceNoteKeyMightBeHeld() -> Bool {
+        guard !voiceNoteKeyHiddenBySecureInput() else { return false }
+        let flags = KeyModifiers(rawValue: UInt(NSEvent.modifierFlags.rawValue))
+        return VoiceNoteShortcut.mightBeHeld(hotkeyMonitor?.voiceNoteShortcut?.combo ?? settings.voiceNoteHotkey, flags: flags)
+    }
+
+    /// A registered hot key keeps working under Secure Input; an observed key does not.
+    private func voiceNoteKeyHiddenBySecureInput() -> Bool {
+        !(hotkeyMonitor?.voiceNoteShortcut?.isRegistered ?? false) && SecureInputMonitor.isHeldByAnotherProcess()
+    }
+
     func copyVoiceNote(_ url: URL) async {
         let result = await voiceNotePasteService.deliverVoiceNote(url, into: nil)
         guard canUpdateLifecycleUI(for: nil) else { return }
@@ -2217,7 +2273,9 @@ final class AppState {
     func deliverVoiceNote(_ audio: CapturedAudio, into target: NSRunningApplication?) async -> AppStatus {
         guard let url = audio.audioURL, audio.totalSampleCount > 0 else {
             discardCapturedAudio(audio.audioURL)
-            return .failure(audio.storageFailed ? "Couldn’t save the voice note. Check disk space." : "No audio recorded. Hold Left Shift and try again.")
+            return .failure(audio.storageFailed
+                ? "Couldn’t save the voice note. Check disk space."
+                : "No audio recorded. Hold \(settings.voiceNoteHotkey.displayName) and try again.")
         }
         lastVoiceNote = url
         if audio.storageFailed { return .failure("Disk full. Open Dictate to recover the partial voice note.") }
@@ -2244,8 +2302,8 @@ final class AppState {
                 guard !Task.isCancelled, let self, self.recordingCoordinator.phase == .recording(sessionID),
                       var limits = self.toggleLimits else { return }
                 if self.voiceNoteSession == sessionID {
-                    let released = !NSEvent.modifierFlags.contains(.shift)
-                    if (missedRelease && released) || SecureInputMonitor.isHeldByAnotherProcess() {
+                    let released = !self.voiceNoteKeyMightBeHeld()
+                    if (missedRelease && released) || self.voiceNoteKeyHiddenBySecureInput() {
                         self.discardDictation()
                         return
                     }

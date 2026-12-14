@@ -1,7 +1,7 @@
 # WhiskerFlow privacy
 
-Last updated: 12 December 2026. Describes the next release of WhiskerFlow, the
-version after 2.1.1. Released versions differ in a few ways, listed under
+Last updated: 14 December 2026. Describes the next release of WhiskerFlow, the
+version after 2.2.0. Released versions differ in a few ways, listed under
 "Earlier versions" at the end.
 
 WhiskerFlow is That Works' internal dictation and meeting-recording tool for
@@ -46,11 +46,12 @@ Each dictation is recorded as an audio file in the `Recordings` folder.
 
 ### Voice notes
 
-Hold Left Shift on its own to record a voice note. WhiskerFlow writes the
+Hold the voice note key to record a voice note: Right Shift on its own, unless
+you choose another in Settings → Dictation. WhiskerFlow writes the
 WAV file to `WhiskerFlow-VoiceNotes` in your Mac's temporary folder. It
 skips History and Insights. Pressing Esc discards the recording.
 
-Releasing Left Shift pastes the file into the app where you started. That
+Releasing the key pastes the file into the app where you started. That
 app can store or upload the audio under its own privacy policy. If you
 switch apps or use copy-only mode, WhiskerFlow leaves the file on the
 clipboard for you to paste.
@@ -251,7 +252,7 @@ page or a model licence), which open in your browser.
 ## What WhiskerFlow reads on your Mac
 
 - **Microphone.** While you hold the dictation key (or between taps in
-  tap mode), hold Left Shift to record a voice note, or record a meeting.
+  tap mode), hold the voice note key, or record a meeting.
   Dictation audio is transcribed and kept as described above.
 - **Mac audio (Screen Recording permission).** During a meeting recording,
   WhiskerFlow captures the sound your Mac plays, which includes the other
@@ -330,11 +331,12 @@ leaderboard counts) stays in Atlas. Ask That Works about it.
 
 ## Earlier versions
 
+- **2.2.0** records voice notes with Left Shift, which can't be changed.
 - **2.1.1 and earlier** also send diagnostics off your Mac. Timings, resource
   use and error codes, tagged with an installation identifier kept on your
   Mac, go to Superlog through a relay hosted on Railway. Crash, hang and error
-  reports go to Sentry. Neither includes audio or transcript text. The next
-  release removes both and deletes the stored installation identifier.
+  reports go to Sentry. Neither includes audio or transcript text. 2.2.0
+  removes both and deletes the stored installation identifier.
 - **2.1.1 and earlier** download the shared glossary from this public GitHub
   repository, not from Atlas.
 - **2.1.1 and earlier** have no sign-out button. The device token stays in
