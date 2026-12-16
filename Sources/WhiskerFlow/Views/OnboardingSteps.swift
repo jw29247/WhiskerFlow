@@ -471,15 +471,18 @@ struct OnboardingModelStep: View {
     @State private var network = NetworkReachability()
 
     var body: some View {
-        let engine = appState.settings.engine
+        let engine = appState.dictationModelEngine
         VStack(spacing: 12) {
-            OnboardingHeading(symbol: nil, title: engine == .parakeetTDTv3 ? "Getting your speech model ready." : "Your speech engine.",
+            OnboardingHeading(symbol: nil, title: engine.usesDownloadedModel ? "Getting your speech model ready." : "Your speech engine.",
                               detail: engine == .parakeetTDTv3
                                 ? "WhiskerFlow transcribes on this Mac with Parakeet, a speech model that downloads once. Once it’s ready, your first dictation is instant."
-                                : "You’re using \(engine.displayName). It doesn’t need the Parakeet download.")
+                                : engine.usesDownloadedModel
+                                ? "WhiskerFlow transcribes on this Mac with \(engine.modelName), a speech model that downloads once and then works offline."
+                                : "You’re using \(engine.displayName). It doesn’t need a model download.")
             OnboardingCard {
                 HStack {
-                    Label(engine == .parakeetTDTv3 ? "Parakeet TDT v3" : engine.displayName, systemImage: "cpu")
+                    Label(engine == .parakeetTDTv3 ? "Parakeet TDT v3" : engine.usesDownloadedModel ? engine.modelName : engine.displayName,
+                          systemImage: "cpu")
                         .font(FlowStyle.body.weight(.medium))
                     Spacer()
                     Text(sizeText).font(.caption).foregroundStyle(FlowStyle.muted)
@@ -530,19 +533,22 @@ struct OnboardingModelStep: View {
     }
 
     private var sizeText: String {
-        guard appState.settings.engine == .parakeetTDTv3 else { return "No download" }
-        let size = ByteCountFormatter.string(fromByteCount: StagedDownloadProgress.parakeetDownloadBytes, countStyle: .file)
+        let engine = appState.dictationModelEngine
+        guard engine.usesDownloadedModel else { return "No download" }
+        let bytes = engine == .cohereTranscribe2
+            ? StagedDownloadProgress.cohere2DownloadBytes : StagedDownloadProgress.parakeetDownloadBytes
+        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         if appState.modelDownload.needsDownload && appState.modelState != .ready { return "About \(size) · one-time download" }
         return "\(size) · stored on this Mac"
     }
 
     private var statusText: String {
         switch appState.modelState {
-        case .ready: return "Ready. Dictation will be instant."
+        case .ready: return appState.dictationModelEngine == .parakeetTDTv3 ? "Ready. Dictation will be instant." : "Ready."
         case .unloaded: return "Waiting to start…"
         case .failed(let message): return message
         case .preparing:
-            guard appState.settings.engine == .parakeetTDTv3 else { return "Preparing…" }
+            guard appState.dictationModelEngine.usesDownloadedModel else { return "Preparing…" }
             if appState.modelDownload.isCompiling { return "Optimizing for your Mac’s Neural Engine…" }
             return appState.modelDownload.needsDownload ? "Downloading…" : "Loading the model…"
         }

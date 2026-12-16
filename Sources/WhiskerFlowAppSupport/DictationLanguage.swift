@@ -1,5 +1,6 @@
 import Foundation
 import NaturalLanguage
+import WhiskerFlowCore
 
 /// A language someone can dictate in.
 public struct DictationLanguageOption: Identifiable, Equatable, Sendable {
@@ -26,6 +27,11 @@ public enum DictationLanguageCatalog {
     public static let parakeetLanguages: Set<String> = [
         "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl",
         "pt", "ro", "ru", "sk", "sl", "sv", "uk",
+    ]
+
+    /// The languages Cohere Transcribe 2.0 and its Nano recognise.
+    public static let cohereLanguages: Set<String> = [
+        "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh",
     ]
 
     /// Apple dictation locales, by the code stored in settings.
@@ -101,6 +107,18 @@ public struct DictationLanguagePlan: Equatable, Sendable {
 
     /// What formatting (filler words, punctuation rules) should assume.
     public var outputLanguage: String { translationSource == nil ? language : "en" }
+
+    /// The downloaded model that hears this language when `selected` is the
+    /// engine chosen in Settings. Cohere recognises 14 languages, so the other
+    /// languages Parakeet speaks stay on Parakeet; auto-detect goes to Cohere,
+    /// which detects among its own. Languages routed to Apple's dictation
+    /// model (`route`) never reach this model.
+    public func modelEngine(selected: TranscriptionEngineKind) -> TranscriptionEngineKind {
+        guard selected.isCohere, language != "auto", !DictationLanguageCatalog.cohereLanguages.contains(language) else {
+            return selected
+        }
+        return .parakeetTDTv3
+    }
 }
 
 /// Reads the language of a transcript. Under a millisecond; used only to

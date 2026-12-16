@@ -41,7 +41,7 @@ struct DictationLanguageControls: View {
     @ViewBuilder private var speechStatus: some View {
         switch plan.route {
         case .parakeet:
-            status("checkmark.circle", "Speech: Parakeet, on this Mac", ok: true)
+            status("checkmark.circle", "Speech: \(appState.dictationModelEngine.modelName), on this Mac", ok: true)
         case .appleDictation:
             switch appState.languageModelState {
             case .ready: status("checkmark.circle", "Speech: Apple's dictation model, on this Mac", ok: true)

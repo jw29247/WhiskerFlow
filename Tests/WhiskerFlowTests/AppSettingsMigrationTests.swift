@@ -161,9 +161,9 @@ final class AppSettingsMigrationTests: XCTestCase {
         }
     }
 
-    func testStoredWhisperEngineMovesToParakeetAndItsSettingsAreDropped() throws {
+    func testStoredWhisperEngineMovesToTheDefaultAndItsSettingsAreDropped() throws {
         #if !arch(arm64)
-        throw XCTSkip("Parakeet only runs on Apple Silicon")
+        throw XCTSkip("The on-device models only run on Apple Silicon")
         #else
         for stored in ["whisperKit", "whisperCLI"] {
             withDefaults { defaults, name in
@@ -172,14 +172,32 @@ final class AppSettingsMigrationTests: XCTestCase {
                 defaults.set("/opt/homebrew/bin/whisper", forKey: "whisperCommand")
                 defaults.set(true, forKey: "dictionaryBiasWhisperKit")
                 let migrated = settings(defaults, name)
-                XCTAssertEqual(migrated.engine, .parakeetTDTv3)
-                XCTAssertEqual(defaults.string(forKey: "engine"), "parakeetTDTv3")
+                XCTAssertEqual(migrated.engine, .cohereTranscribe2)
+                XCTAssertEqual(defaults.string(forKey: "engine"), "cohereTranscribe2")
                 XCTAssertNil(defaults.object(forKey: "model"))
                 XCTAssertNil(defaults.object(forKey: "whisperCommand"))
                 XCTAssertNil(defaults.object(forKey: "dictionaryBiasWhisperKit"))
             }
         }
         #endif
+    }
+
+    func testStoredParakeetMovesToCohereOnce() {
+        withDefaults { defaults, name in
+            defaults.set("parakeetTDTv3", forKey: "engine")
+            let migrated = settings(defaults, name)
+            XCTAssertEqual(migrated.engine, .cohereTranscribe2)
+            XCTAssertEqual(defaults.string(forKey: "engine"), "cohereTranscribe2")
+            // Choosing Parakeet again afterwards sticks.
+            migrated.engine = .parakeetTDTv3
+            XCTAssertEqual(settings(defaults, name).engine, .parakeetTDTv3)
+        }
+    }
+
+    func testFreshInstallStartsOnCohere() {
+        withDefaults { defaults, name in
+            XCTAssertEqual(settings(defaults, name).engine, .cohereTranscribe2)
+        }
     }
 
     func testAppleSpeechChoiceSurvivesRelaunch() {
