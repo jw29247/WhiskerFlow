@@ -157,7 +157,7 @@ public enum TranscriptCleanup {
         "twat", "twats", "wank", "wanker", "wankers", "wanking"
     ]
 
-    private static func isProfanity(_ word: String) -> Bool {
+    static func isProfanity(_ word: String) -> Bool {
         // Include inflections and compounds such as "fucking" and "bullshit".
         profanity.contains(word) || word.contains("fuck") || word.contains("shit")
     }

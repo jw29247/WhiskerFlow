@@ -104,25 +104,46 @@ public extension TranscriptCleanup {
             // at the start of a sentence.
             ("(?<![\\w'’-])([b-hj-z]) (?=\\1[a-z])", ""),
             ("(^|[.!?] )([B-HJ-Z]) (?=(?i:\\2)[a-z])", "$1"),
-            // Three or more words said twice in a row.
-            ("\\b((?:[\\p{L}'’]+ ){2,11}[\\p{L}'’]+) \\1\\b", "$1"),
             ("[ \t]{2,}", " ")
-        ].reduce(SpokenSelfCorrection.resolve(text)) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) })
+        ].reduce(removingRepeatedPhrases(SpokenSelfCorrection.resolve(text))) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) })
         guard let first = raw.first(where: { !$0.isWhitespace }), first.isUppercase, let start = repaired.first, start.isLowercase,
               repaired.prefix(4) != raw.prefix(4) else { return repaired }
         return start.uppercased() + repaired.dropFirst()
     }
 
+    /// Three or more words said twice in a row, unless they swear: that is emphasis.
+    private static func removingRepeatedPhrases(_ text: String) -> String {
+        var result = text
+        for match in repeatedPhrase.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let whole = Range(match.range, in: text), let once = Range(match.range(at: 1), in: text),
+                  !text[once].lowercased().split(separator: " ").contains(where: { isProfanity(String($0)) }) else { continue }
+            result.replaceSubrange(whole, with: text[once])
+        }
+        return result
+    }
+
+    private static let repeatedPhrase = try! NSRegularExpression(pattern: "\\b((?:[\\p{L}'’]+ ){2,11}[\\p{L}'’]+) \\1\\b")
+
     /// A recogniser loses the first sound of "Can you…". A dictation that opens
-    /// "And you" with an instruction is a request, unless the sentence describes
-    /// something that happened or keeps happening.
+    /// "And you" is only restored when the wording can't be describing what
+    /// happened ("you put it on my desk") or keeps happening ("you send it daily").
     private static func restoringRequest(_ text: String) -> String {
-        let request = "^And (?=you (?:(?:also|just|please|then) )*(?:add|build|change|check|create|double[- ]check|fix|give me|list|make sure|merge|move|open"
-            + "|put|remind|remove|research|review|run|send|set|show me|tell me|update|write)\\b)"
-        let statement = "\\b(?:yourself|always|never|usually|every time|before you|after you|when you|yesterday|last (?:week|night|month|year)|already|too much|too many)\\b"
+        func matches(_ pattern: String, _ part: Substring) -> Bool {
+            part.range(of: "\\b(?:" + pattern + ")\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        }
         let opening = text.prefix { !".?!\n".contains($0) }
-        guard opening.range(of: statement, options: [.regularExpression, .caseInsensitive]) == nil else { return text }
-        return text.replacingOccurrences(of: request, with: "Can ", options: .regularExpression)
+        let polite = "(?:(?:also|just|please|then) )"
+        // These read the same in the past tense, so they need another sign of a request.
+        let unchanging = "^And you (?:" + polite + "+(?:put|set)|(?:put|set) (?:a|an|another|up a|up an)\\b.*\\b(?:reminder|event|session|meeting|task|call|check"
+            + "|tomorrow|tonight|next|for me))\\b"
+        let instruction = "^And you " + polite + "*(?:add|build|change|check|create|double[- ]check|fix|give me|list|make sure|merge|move|open"
+            + "|remind|remove|research|review|run|send|show me|tell me|update|write)\\b"
+        let statement = "yourself|always|never|usually|often|sometimes|normally|whenever|daily|weekly|monthly|yearly|(?<!recurs )(?<!repeats )every|each (?:day|week|month|year|time)"
+            + "|on (?:mon|tues|wednes|thurs|fri|satur|sun)days|before you|after you|when you|if you|because you|yesterday|earlier|this (?:morning|afternoon)|ago"
+            + "|last (?:week|night|month|year)|already|too much|too many"
+        guard opening.range(of: unchanging, options: .regularExpression) != nil || opening.range(of: instruction, options: .regularExpression) != nil,
+              !matches(statement, opening) else { return text }
+        return "Can" + text.dropFirst(3)
     }
 
     /// Judges each edit on its own, so one bad guess doesn't throw away the good

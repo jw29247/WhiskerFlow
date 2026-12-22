@@ -40,9 +40,14 @@ final class TranscriptProofreaderTests: XCTestCase {
 
     func testRestoresAMisheardOpeningRequest() {
         XCTAssertEqual(TranscriptCleanup.prepared("And you also put a reminder in for lunch."), "Can you also put a reminder in for lunch.")
+        XCTAssertEqual(TranscriptCleanup.prepared("And you set a reminder for tomorrow."), "Can you set a reminder for tomorrow.")
+        XCTAssertEqual(TranscriptCleanup.prepared("And you also put in an event that recurs every day."), "Can you also put in an event that recurs every day.")
+        XCTAssertEqual(TranscriptCleanup.prepared("And you make sure it works."), "Can you make sure it works.")
         XCTAssertEqual(TranscriptCleanup.prepared("And you send me the links?"), "Can you send me the links?")
         for text in ["And you put the file away before you left.", "And you put too much pressure on yourself.", "And you know what he's like.",
-                     "And you get paid monthly.", "Then wait. And you send it."] {
+                     "And you get paid monthly.", "And you put the file on my desk this morning.", "And you put the file on my desk.",
+                     "And you send me updates daily.", "And you send me updates every day.", "And you run the report on Fridays.",
+                     "And you set the table.", "And you check it whenever it breaks.", "Then wait. And you send it."] {
             XCTAssertEqual(TranscriptCleanup.prepared(text), text)
         }
     }
@@ -117,7 +122,8 @@ final class TranscriptProofreaderTests: XCTestCase {
                                 ("U upload the rest, then get ready t to merge.", "Upload the rest, then get ready to merge."),
                                 ("Go with plan B because it's cheaper.", "Go with plan B because it's cheaper."),
                                 ("Fixes that have been added that have been added this week.", "Fixes that have been added this week."),
-                                ("It was very, very good.", "It was very, very good."), ("Fix this two.", "Fix this two."),
+                                ("It was very, very good.", "It was very, very good."),
+                                ("It was so fucking awful so fucking awful.", "It was so fucking awful so fucking awful."), ("Fix this two.", "Fix this two."),
                                 ("iPhone sales are up.", "iPhone sales are up."), ("Nothing to change here.", "Nothing to change here.")] {
             XCTAssertEqual(TranscriptCleanup.prepared(raw), expected)
         }
