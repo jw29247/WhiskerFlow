@@ -34,6 +34,14 @@ public enum FloatingHUDPresentation: Equatable, Sendable {
         self != .hidden
     }
 
+    /// What the floating panel shows. With the panel turned off it stays away
+    /// during a dictation, but a failure still appears: the words weren't delivered.
+    public func onScreen(panelEnabled: Bool) -> FloatingHUDPresentation {
+        if panelEnabled { return self }
+        if case .failure = self { return self }
+        return .hidden
+    }
+
     public var hidesAutomatically: Bool {
         displayDuration != nil
     }

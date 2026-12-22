@@ -38,13 +38,16 @@ struct MenuBarView: View {
                 Text("Your latest words will appear here.").font(.callout).foregroundStyle(FlowStyle.muted)
             }
             Divider()
-            HStack {
-                Label(appState.isMeetingCapturing ? "Meeting is recording" : "Meeting recording", systemImage: "person.2.wave.2")
-                    .font(FlowStyle.caption)
-                Spacer()
-                Button(appState.isMeetingCapturing ? "Stop" : "Record") { appState.toggleMeetingCapture() }
-                    .disabled(appState.isMeetingCaptureTransitioning || (!appState.isAtlasPaired && !appState.isMeetingCapturing))
-                    .tint(appState.isMeetingCapturing ? FlowStyle.recording : FlowStyle.accent)
+            // A recording in progress always keeps its Stop button.
+            if appState.settings.showMeetingRecordButton || appState.isMeetingCapturing {
+                HStack {
+                    Label(appState.isMeetingCapturing ? "Meeting is recording" : "Meeting recording", systemImage: "person.2.wave.2")
+                        .font(FlowStyle.caption)
+                    Spacer()
+                    Button(appState.isMeetingCapturing ? "Stop" : "Record") { appState.toggleMeetingCapture() }
+                        .disabled(appState.isMeetingCaptureTransitioning || (!appState.isAtlasPaired && !appState.isMeetingCapturing))
+                        .tint(appState.isMeetingCapturing ? FlowStyle.recording : FlowStyle.accent)
+                }
             }
             if !appState.retryQueue.isEmpty {
                 Button("Retry \(CountPhrase.of(appState.retryQueue.count, "failed recording"))") { appState.retryAllFailed() }

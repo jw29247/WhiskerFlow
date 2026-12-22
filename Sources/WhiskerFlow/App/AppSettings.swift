@@ -50,6 +50,10 @@ final class AppSettings {
     var biasAppleSpeech: Bool { didSet { defaults.set(biasAppleSpeech, forKey: Keys.biasAppleSpeech) } }
     var biasParakeet: Bool { didSet { defaults.set(biasParakeet, forKey: Keys.biasParakeet) } }
     var delivery: DeliveryMode { didSet { defaults.set(delivery.rawValue, forKey: Keys.delivery) } }
+    /// The floating "Listening…" panel. Failures still show when it is off.
+    var showRecordingPanel: Bool { didSet { defaults.set(showRecordingPanel, forKey: Keys.showRecordingPanel) } }
+    /// The meeting Record button in the menu bar panel.
+    var showMeetingRecordButton: Bool { didSet { defaults.set(showMeetingRecordButton, forKey: Keys.showMeetingRecordButton) } }
     var playSounds: Bool { didSet { defaults.set(playSounds, forKey: Keys.playSounds) } }
     var allowAppleFallback: Bool { didSet { defaults.set(allowAppleFallback, forKey: Keys.allowAppleFallback) } }
     var showMenuBarExtra: Bool { didSet { defaults.set(showMenuBarExtra, forKey: Keys.showMenuBarExtra) } }
@@ -246,6 +250,8 @@ final class AppSettings {
         biasAppleSpeech = defaults.object(forKey: Keys.biasAppleSpeech) as? Bool ?? Self.defaultBiasAppleSpeech
         biasParakeet = defaults.object(forKey: Keys.biasParakeet) as? Bool ?? Self.defaultBiasParakeet
         delivery = defaults.string(forKey: Keys.delivery).flatMap(DeliveryMode.init) ?? .pasteAtCursor
+        showRecordingPanel = defaults.object(forKey: Keys.showRecordingPanel) as? Bool ?? true
+        showMeetingRecordButton = defaults.object(forKey: Keys.showMeetingRecordButton) as? Bool ?? true
         playSounds = defaults.object(forKey: Keys.playSounds) as? Bool ?? true
         allowAppleFallback = defaults.object(forKey: Keys.allowAppleFallback) as? Bool ?? true
         showMenuBarExtra = defaults.object(forKey: Keys.showMenuBarExtra) as? Bool ?? true
@@ -444,6 +450,8 @@ final class AppSettings {
         /// Written by builds up to 2.1.1 to tag diagnostics sent off the Mac.
         static let diagnosticsInstallationID = "diagnostics.installationID"
         static let delivery = "delivery"
+        static let showRecordingPanel = "showRecordingPanel"
+        static let showMeetingRecordButton = "showMeetingRecordButton"
         static let playSounds = "playSounds"
         static let allowAppleFallback = "allowAppleFallback"
         static let showMenuBarExtra = "showMenuBarExtra"

@@ -169,6 +169,7 @@ final class RecordingHUDController {
             // Re-fit the panel as the live transcript grows.
             _ = appState.liveText
             _ = appState.signalQuality
+            _ = appState.settings.showRecordingPanel
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.updateVisibility()
@@ -179,14 +180,15 @@ final class RecordingHUDController {
     }
 
     private func updateVisibility() {
-        switch appState.hudPresentation {
+        let presentation = appState.hudPresentation.onScreen(panelEnabled: appState.settings.showRecordingPanel || appState.isRecordingVoiceNote)
+        switch presentation {
         case .recording, .transcribing:
             show()
         case .notification, .failure:
             // The hide is scheduled from inside the show task: cancelling that
             // task here would leave a panel that was already ordered out hidden,
             // and the message never shown.
-            show(thenHideAfter: appState.hudPresentation.displayDuration)
+            show(thenHideAfter: presentation.displayDuration)
         case .hidden:
             scheduleHide()
         }
