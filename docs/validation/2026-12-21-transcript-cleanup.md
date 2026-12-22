@@ -35,6 +35,13 @@ sample where the draft method, at 16 words per decode, took 139 ms.
   Read by hand, one had a wrong word and a few had debatable punctuation.
 - Repository fixtures: 40 of 44 on the final code.
 
+The checks above were tightened during review (figures, apostrophes, question
+marks, joined words, single letters), so the 68 of 199 and 27 of 36 figures are
+from before that. On 22 December, 60 of 170 recent dictations changed with the
+tightened checks, a debug build and a 138 ms median. Reading those changes found
+one fault, a spoken year split into two numbers, which was then fixed. That
+sample overlaps the earlier ones, so it isn't independent evidence.
+
 ## Limits
 
 - Judged by reading, not by a second annotator.

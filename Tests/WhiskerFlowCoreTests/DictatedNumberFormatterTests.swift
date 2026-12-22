@@ -93,6 +93,19 @@ final class DictatedNumberFormatterTests: XCTestCase {
         XCTAssertEqual(DictatedNumberFormatter.format("Review nine eight one two."), "Review 9812.")
         XCTAssertEqual(DictatedNumberFormatter.format("Close one one eight and open four four zero six."), "Close 118 and open 4406.")
         XCTAssertEqual(DictatedNumberFormatter.format("One, two, three."), "1, 2, 3.")
+        for (spoken, expected) in [("The reference is one two three point four.", "The reference is 1 2 3.4."),
+                                   ("I counted one two three hundred items.", "I counted 1 2 300 items."),
+                                   ("Pay one two three pounds.", "Pay 1 2 £3."), ("Try one two three twenty.", "Try 1 2 3 20.")] {
+            XCTAssertEqual(DictatedNumberFormatter.format(spoken), expected)
+        }
+    }
+
+    func testWritesYearsWholeAndLeavesOtherPairsAlone() {
+        for (spoken, expected) in [("The twenty twenty-seven plan.", "The 2027 plan."), ("Since nineteen eighty four.", "Since 1984."),
+                                   ("Back in twenty twenty.", "Back in 2020."), ("Meet at twelve nineteen.", "Meet at twelve nineteen."),
+                                   ("Bring twenty, twenty-five if you can.", "Bring 20, 25 if you can.")] {
+            XCTAssertEqual(DictatedNumberFormatter.format(spoken), expected)
+        }
     }
 
     func testWritesCompoundOrdinalsWhole() {

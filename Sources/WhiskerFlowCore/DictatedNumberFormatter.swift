@@ -69,10 +69,26 @@ public enum DictatedNumberFormatter {
                 index = max(index + 1, number.end)
                 continue
             }
+            // Two pairs side by side are a year ("twenty twenty-seven") or something
+            // only the speaker can place, such as a time, so those stay as words.
+            if number.worded, number.fraction == nil, !number.negative, (10...99).contains(number.whole), number.end < tokens.count,
+               spaced(tokens, number.end, in: text), small[tokens[number.end].word] != nil,
+               let pair = parse(tokens, at: number.end, in: text), pair.fraction == nil, (10...99).contains(pair.whole) {
+                let unit = pair.end < tokens.count && joined(tokens, pair.end - 1, pair.end, in: text) ? tokens[pair.end].word : ""
+                if [19, 20].contains(number.whole), !pounds.contains(unit), !pence.contains(unit), !units.contains(unit) {
+                    edits.append((tokens[start].range.lowerBound..<tokens[pair.end - 1].range.upperBound, "\(number.whole)\(pair.whole)"))
+                }
+                index = pair.end
+                continue
+            }
             // Three or more single digits in a row are read out, like a ticket number.
             var spelled = start
             while spelled < tokens.count, (small[tokens[spelled].word] ?? 10) < 10, spelled == start || spaced(tokens, spelled, in: text) { spelled += 1 }
-            if spelled - start >= 3 {
+            // Not when the last one begins a larger number: "one two three point four".
+            let continues = spelled < tokens.count && joined(tokens, spelled - 1, spelled, in: text, compact: true)
+                && (tokens[spelled].word == "point" || isScale(tokens[spelled]) || small[tokens[spelled].word] != nil
+                    || pounds.contains(tokens[spelled].word) || pence.contains(tokens[spelled].word) || tokens[spelled].word.allSatisfy(\.isNumber))
+            if spelled - start >= 3, !continues {
                 let digits = tokens[start..<spelled].map { String(small[$0.word] ?? 0) }.joined()
                 edits.append((tokens[start].range.lowerBound..<tokens[spelled - 1].range.upperBound, digits))
                 index = spelled
