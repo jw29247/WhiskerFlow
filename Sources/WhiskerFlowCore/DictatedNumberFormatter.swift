@@ -74,8 +74,7 @@ public enum DictatedNumberFormatter {
             if number.worded, number.fraction == nil, !number.negative, (10...99).contains(number.whole), number.end < tokens.count,
                spaced(tokens, number.end, in: text), small[tokens[number.end].word] != nil,
                let pair = parse(tokens, at: number.end, in: text), pair.fraction == nil, (10...99).contains(pair.whole) {
-                let unit = pair.end < tokens.count && joined(tokens, pair.end - 1, pair.end, in: text) ? tokens[pair.end].word : ""
-                if [19, 20].contains(number.whole), !pounds.contains(unit), !pence.contains(unit), !units.contains(unit) {
+                if [19, 20].contains(number.whole), isYear(tokens, start: start, end: pair.end, in: text) {
                     edits.append((tokens[start].range.lowerBound..<tokens[pair.end - 1].range.upperBound, "\(number.whole)\(pair.whole)"))
                 }
                 index = pair.end
@@ -267,6 +266,23 @@ public enum DictatedNumberFormatter {
             guard (compact || !gap.isEmpty), gap.allSatisfy({ ($0.isWhitespace && !$0.isNewline) || $0 == "-" }) else { return false }
         }
         return true
+    }
+
+    /// "In twenty twenty-five we moved" is a year; "twenty twenty-five-millimetre
+    /// screws" and "in twenty twenty-five boxes" are counts.
+    private static func isYear(_ tokens: [Token], start: Int, end: Int, in text: String) -> Bool {
+        guard start > 0 else { return false }
+        let previous = tokens[start - 1].word
+        let named = ["the", "since", "year"].contains(previous) || months.contains(previous)
+        guard named || ["in", "by", "until", "till", "before", "after", "during", "from", "of", "early", "late", "mid"].contains(previous) else { return false }
+        guard end < tokens.count else { return true }
+        let gap = text[tokens[end - 1].range.upperBound..<tokens[end].range.lowerBound], next = tokens[end].word
+        if gap.contains(where: { ".,;:!?\n".contains($0) }) { return true }
+        guard gap == " " else { return false }
+        if ["i", "we", "you", "he", "she", "it", "they", "and", "but", "or", "when", "to", "is", "was", "will", "that", "as", "with", "on", "for"].contains(next) { return true }
+        let measures: Set = ["year", "month", "week", "day", "hour", "minute", "second", "metre", "meter", "millimetre", "millimeter", "centimetre", "centimeter",
+                             "inch", "foot", "mile", "mm", "cm", "pound", "pence", "euro", "dollar"]
+        return named && !next.hasSuffix("s") && !measures.contains(next) && !units.contains(next)
     }
 
     private static func isScale(_ token: Token) -> Bool { token.word == "hundred" || scales[token.word] != nil }

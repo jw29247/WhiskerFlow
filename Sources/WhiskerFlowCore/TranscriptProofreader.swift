@@ -14,6 +14,11 @@ public struct CleanupInstructions: Equatable, Sendable {
         "Playwright", "Coolify", "Tailscale", "Hetzner", "Railway", "AWS", "Vercel", "Cloudflare", "Sentry", "Zapier",
         "Stripe", "Klaviyo", "Clerk", "shadcn", "TypeScript", "Triple Whale", "T3 Code", "Dependabot", "Grok", "tailnet", "MacBook"
     ]
+    /// The ones that can't be mistaken for a person or an everyday word.
+    static let distinctiveNames: Set<String> = [
+        "GitHub", "ChatGPT", "OpenAI", "Shopify", "ClickUp", "Figma", "Playwright", "Coolify", "Tailscale", "Hetzner", "Vercel", "Cloudflare", "Zapier",
+        "Klaviyo", "Codex", "shadcn", "TypeScript", "Dependabot"
+    ]
     static let maximumNames = 120
     static let maximumHints = 30
 
@@ -216,7 +221,14 @@ public extension TranscriptCleanup {
             if compounds.contains(joined), distance <= 1 { return true }
             if after.contains("-"), joined.count >= 10, distance <= 2 { return true }
         }
-        if sameFigures, removed.count <= 4, added.count <= 3, names.matches(written, heard: before) { return true }
+        if sameFigures, removed.count <= 4, added.count <= 3 {
+            let exact = names.matches(written, heard: before, exactly: true)
+            // A guess never replaces a word that carries meaning ("could"), or a name
+            // someone said ("Clark") with one that is also a word or a person.
+            let guessable = !source[removed].contains(where: { protectedWords.contains($0.key) })
+                && (removed.count > 1 || source[removed].allSatisfy { $0.core.first?.isUppercase != true } || CleanupInstructions.distinctiveNames.contains(written))
+            if exact || (guessable && names.matches(written, heard: before, exactly: false)) { return true }
+        }
         // A saved correction, where the model judged that it fits.
         if vocabulary.rules.contains(where: { $0.replaceWith == written && $0.find.lowercased().filter { $0.isLetter || $0.isNumber } == before }) { return true }
         // A brand-style spelling that isn't a known name is the model's invention.
@@ -451,10 +463,10 @@ private struct KnownNames {
         }
     }
 
-    func matches(_ written: String, heard: String) -> Bool {
+    func matches(_ written: String, heard: String, exactly: Bool) -> Bool {
         guard let name = sounds.first(where: { $0.name == written || $0.name + "'s" == written }), heard.count >= 3 else { return false }
         let heard = heard.filter { $0.isLetter || $0.isNumber }
-        if heard == name.letters { return true }
+        if exactly || heard == name.letters { return heard == name.letters }
         let sound = SoundKey.of(heard)
         return (sound == name.sound && sound.count >= 2)
             || EditDistance.between(heard, name.letters) <= (sound.first == name.sound.first ? max(1, name.letters.count / 3) : 1)

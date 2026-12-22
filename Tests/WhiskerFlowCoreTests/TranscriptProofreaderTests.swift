@@ -86,6 +86,16 @@ final class TranscriptProofreaderTests: XCTestCase {
         XCTAssertEqual(review("Check GitHub.", "Check git hub"), "Check GitHub")
     }
 
+    func testGuessedNamesDoNotReplacePeopleOrMeaning() {
+        let mark = [VocabularyRule(find: "marck", replaceWith: "Mark")]
+        for (original, candidate) in [("We could do it.", "We Claude do it."), ("Ask Clark for help.", "Ask Clerk for help."), ("Ask Marc for help.", "Ask Mark for help."),
+                                      ("Send it to Claud.", "Send it to Claude.")] {
+            XCTAssertEqual(review(candidate, original, mark), original)
+        }
+        XCTAssertEqual(review("Deploy it on Vercel.", "Deploy it on Vasel."), "Deploy it on Vercel.")
+        XCTAssertEqual(review("Now Claude has a plan.", "Now clod has a plan."), "Now Claude has a plan.")
+    }
+
     func testJoinedWordsKeepTheirMeaning() {
         for (original, candidate) in [("We are now here.", "We are nowhere."), ("It is not able.", "It is notable."), ("They may be late.", "They maybe late."),
                                       ("Take a part of it.", "Take apart of it."), ("Compute p plus q.", "Compute plus q."),

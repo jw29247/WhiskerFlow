@@ -103,8 +103,16 @@ final class DictatedNumberFormatterTests: XCTestCase {
     func testWritesYearsWholeAndLeavesOtherPairsAlone() {
         for (spoken, expected) in [("The twenty twenty-seven plan.", "The 2027 plan."), ("Since nineteen eighty four.", "Since 1984."),
                                    ("Back in twenty twenty.", "Back in 2020."), ("Meet at twelve nineteen.", "Meet at twelve nineteen."),
+                                   ("In twenty twenty-five we moved.", "In 2025 we moved."),
                                    ("Bring twenty, twenty-five if you can.", "Bring 20, 25 if you can.")] {
             XCTAssertEqual(DictatedNumberFormatter.format(spoken), expected)
+        }
+    }
+
+    func testCountsBeforeMeasuresAreNotYears() {
+        for text in ["Buy twenty twenty-five-millimetre screws.", "We saw twenty twenty-five-year-olds.", "Pack it in twenty twenty-five boxes.",
+                     "Use the twenty twenty-five millimetre screws.", "Order twenty twenty-five."] {
+            XCTAssertEqual(DictatedNumberFormatter.format(text), text)
         }
     }
 
