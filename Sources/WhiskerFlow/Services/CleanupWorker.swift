@@ -8,14 +8,14 @@ enum CleanupFailure: Error { case invalidModel, unavailable, interrupted, incomp
 struct CleanupAttempt: Sendable {
     let candidate: String
     let text: String
-    let rejectedSegments: Int
+    let rejectedEdits: Int
     let incomplete: Bool
 }
 
 /// All model ownership and inference live on one utility queue. The cancellation
 /// handle is separate so a deadline or pressure event can interrupt a decode.
 final class CleanupWorker: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "agency.thatworks.WhiskerFlow.cleanup", qos: .utility, autoreleaseFrequency: .workItem)
+    private let queue = DispatchQueue(label: "agency.thatworks.WhiskerFlow.cleanup", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private var handle: OpaquePointer?
     private var loaded: CleanupModel?
     private var verified = Set<CleanupModel>()
@@ -57,29 +57,27 @@ final class CleanupWorker: @unchecked Sendable {
     static var memoryPressure: Int32 { wf_cleanup_memory_state().pressure }
     static var hasEmergencyReserve: Bool { wf_cleanup_memory_state().available_bytes >= 512 * 1024 * 1024 }
 
-    func prepare(_ model: CleanupModel, foreground: Bool = true) async throws {
+    /// Loads the model and reads the instructions, so a dictation finds both ready.
+    func prepare(_ model: CleanupModel, instructions: CleanupInstructions, foreground: Bool = true) async throws {
         let control = CleanupControl()
         register(control)
         defer { unregister(control) }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
-                    do { try self.load(model, control: control, foreground: foreground); continuation.resume() }
-                    catch { continuation.resume(throwing: error) }
+                    do {
+                        try self.load(model, control: control, foreground: foreground)
+                        guard wf_cleanup_prepare_prefix(self.handle, instructions.prefix, control.pointer) == 0 else { throw CleanupFailure.unavailable }
+                        continuation.resume()
+                    } catch { continuation.resume(throwing: error) }
                 }
             }
         } onCancel: { control.cancel() }
     }
 
-    func generate(_ text: String, model: CleanupModel, seconds: TimeInterval, vocabulary: Vocabulary = Vocabulary(),
-                  variety: CleanupEnglishVariety = .british) async throws -> String {
-        try await generatePrompt(TranscriptCleanup.prompt(for: text, vocabulary: vocabulary, model: model, variety: variety), model: model,
-                                 tokenLimit: min(1800, max(80, text.utf8.count / 2 + 40)), seconds: seconds)
-    }
-
-    func cleanTranscript(_ raw: String, model: CleanupModel, seconds: TimeInterval, vocabulary: Vocabulary,
-                         variety: CleanupEnglishVariety = .british) async throws -> CleanupAttempt {
-        let text = DictatedNumberFormatter.format(raw)
+    /// `text` has been through `TranscriptCleanup.prepared`.
+    func cleanTranscript(_ text: String, model: CleanupModel, instructions: CleanupInstructions, seconds: TimeInterval,
+                         vocabulary: Vocabulary) async throws -> CleanupAttempt {
         let started = ProcessInfo.processInfo.systemUptime
         var candidates = "", delivered = "", rejected = 0
         let segments = TranscriptCleanup.segments(for: text)
@@ -88,28 +86,35 @@ final class CleanupWorker: @unchecked Sendable {
             let remaining = seconds - (ProcessInfo.processInfo.systemUptime - started)
             let candidate: String
             do {
-                guard remaining > 0.15 else { throw CleanupFailure.interrupted }
-                candidate = try await generate(segment.text, model: model, seconds: remaining - 0.1, vocabulary: vocabulary, variety: variety)
-            } catch CleanupFailure.interrupted {
+                guard remaining > 0.05 else { throw CleanupFailure.interrupted }
+                candidate = try await rewrite(segment.text, model: model, instructions: instructions, seconds: remaining)
+            } catch let failure as CleanupFailure where failure == .interrupted || failure == .incomplete {
                 try Task.checkCancellation()
                 let untouched = segments[index...].map { $0.text + $0.suffix }.joined()
-                return CleanupAttempt(candidate: candidates, text: delivered + untouched,
-                                      rejectedSegments: rejected + segments.count - index, incomplete: true)
-            } catch CleanupFailure.incomplete {
-                let untouched = segments[index...].map { $0.text + $0.suffix }.joined()
-                return CleanupAttempt(candidate: candidates, text: delivered + untouched,
-                                      rejectedSegments: rejected + segments.count - index, incomplete: true)
+                return CleanupAttempt(candidate: candidates, text: delivered + untouched, rejectedEdits: rejected, incomplete: true)
             }
-            let accepted = TranscriptCleanup.accepted(candidate, original: segment.text, vocabulary: vocabulary)
+            let review = TranscriptCleanup.review(candidate, original: segment.text, vocabulary: vocabulary)
             candidates += candidate + segment.suffix
-            delivered += (accepted ?? TranscriptCleanup.acceptedSentenceEdits(candidate, original: segment.text, vocabulary: vocabulary)
-                ?? segment.text) + segment.suffix
-            if accepted == nil { rejected += 1 }
+            delivered += review.text + segment.suffix
+            rejected += review.rejectedEdits
         }
-        return CleanupAttempt(candidate: candidates, text: delivered, rejectedSegments: rejected, incomplete: false)
+        return CleanupAttempt(candidate: candidates, text: delivered, rejectedEdits: rejected, incomplete: false)
+    }
+
+    func rewrite(_ text: String, model: CleanupModel, instructions: CleanupInstructions, seconds: TimeInterval) async throws -> String {
+        try await run(model, foreground: true, capacity: text.utf8.count * 2 + 512) { handle, buffer, capacity, control in
+            wf_cleanup_rewrite(handle, instructions.prefix, text, instructions.suffix, buffer, capacity, seconds, control)
+        }
     }
 
     func generatePrompt(_ prompt: String, model: CleanupModel, tokenLimit: Int, seconds: TimeInterval, foreground: Bool = true) async throws -> String {
+        try await run(model, foreground: foreground, capacity: 24_000) { handle, buffer, capacity, control in
+            wf_cleanup_generate(handle, prompt, buffer, capacity, Int32(tokenLimit), seconds, control)
+        }
+    }
+
+    private func run(_ model: CleanupModel, foreground: Bool, capacity: Int,
+                     _ inference: @escaping @Sendable (OpaquePointer?, UnsafeMutablePointer<CChar>, Int32, OpaquePointer) -> Int32) async throws -> String {
         let control = CleanupControl()
         register(control)
         defer { unregister(control) }
@@ -121,9 +126,8 @@ final class CleanupWorker: @unchecked Sendable {
                         guard !control.isCancelled else { throw CancellationError() }
                         try self.load(model, control: control, foreground: foreground)
                         guard !control.isCancelled else { throw CancellationError() }
-                        var buffer = [CChar](repeating: 0, count: 24_000)
-                        let result = wf_cleanup_generate(self.handle, prompt,
-                                                         &buffer, Int32(buffer.count), Int32(tokenLimit), seconds, control.pointer)
+                        var buffer = [CChar](repeating: 0, count: capacity)
+                        let result = inference(self.handle, &buffer, Int32(capacity), control.pointer)
                         guard result == 0 else {
                             throw result == 1 ? CleanupFailure.interrupted : CleanupFailure.incomplete
                         }

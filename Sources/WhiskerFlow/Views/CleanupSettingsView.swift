@@ -32,7 +32,7 @@ struct CleanupSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Cleanup is a preview. Check names, numbers and corrections before sending important text. Literal writing style and voice editing instructions skip Cleanup.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Transcripts over 4,000 characters use normal transcription in this preview.")
+                Text("Very short phrases skip Cleanup, and so do transcripts over \(TranscriptCleanup.maximumCharacters.formatted()) characters.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !CleanupService.supported {
                     Text("Cleanup needs an Apple silicon Mac with at least 8 GB of memory.")
@@ -99,11 +99,8 @@ struct CleanupSettingsView: View {
                     testing = true
                     appState.automaticCorrections.setBusy(true)
                     let input = sample
-                    let selected = model
-                    let vocabulary = appState.effectiveVocabulary
-                    let variety = appState.settings.cleanupVariety
                     Task { @MainActor in
-                        result = await appState.cleanup.clean(input, model: selected, vocabulary: vocabulary, variety: variety)
+                        result = await appState.tryCleanup(input)
                         testing = false
                         appState.automaticCorrections.setBusy(appState.isRecording || appState.isTranscribing)
                     }

@@ -17,39 +17,13 @@ final class CleanupEnglishVarietyTests: XCTestCase {
         XCTAssertEqual(CleanupEnglishVariety.default(forRegion: nil), .british)
     }
 
-    /// One transcript per prompt branch: explicit repair, misheard opening, general.
-    private let transcripts = [
-        "I want to do that on Wednesday, no, Thursday at 8 p.m., no, 10 PM.",
-        "And you set a reminder for tomorrow.",
-        "Please organize the color samples for the center.",
-        "This is fucking shit, and I'm not going to pretend it isn't.",
-    ]
-
-    func testBritishPromptIsTheDefault() {
-        for transcript in transcripts {
-            let prompt = TranscriptCleanup.prompt(for: transcript)
-            XCTAssertEqual(prompt, TranscriptCleanup.prompt(for: transcript, variety: .british))
-            XCTAssertEqual(prompt.components(separatedBy: "Use British English.").count, 2, transcript)
-            XCTAssertFalse(prompt.contains("American"))
-        }
-    }
-
-    func testAmericanPromptDiffersOnlyInTheVarietyWord() {
-        for transcript in transcripts {
-            let british = TranscriptCleanup.prompt(for: transcript, variety: .british)
-            let american = TranscriptCleanup.prompt(for: transcript, variety: .american)
-            XCTAssertEqual(american.components(separatedBy: "Use American English.").count, 2, transcript)
-            XCTAssertFalse(american.contains("British"))
-            XCTAssertEqual(american.replacingOccurrences(of: "Use American English.", with: "Use British English."), british)
-            // "American" is one character longer than "British" and no extra words.
-            XCTAssertEqual(american.count, british.count + 1)
-        }
-    }
-
-    func testOtherLanguagesAreStillKeptForEitherVariety() {
-        for variety in CleanupEnglishVariety.allCases {
-            XCTAssertTrue(TranscriptCleanup.prompt(for: "Bitte sende die Datei morgen.", variety: variety)
-                .contains("Keep other languages in their original language."))
+    func testVarietyIsOneWordInTheInstructions() {
+        let british = CleanupInstructions(), american = CleanupInstructions(variety: .american)
+        XCTAssertEqual(british, CleanupInstructions(variety: .british))
+        XCTAssertEqual(british.prefix.components(separatedBy: "Use British spelling.").count, 2)
+        XCTAssertEqual(american.prefix.replacingOccurrences(of: "Use American spelling.", with: "Use British spelling."), british.prefix)
+        for instructions in [british, american] {
+            XCTAssertTrue(instructions.prefix.contains("Keep other languages in their original language."))
         }
     }
 

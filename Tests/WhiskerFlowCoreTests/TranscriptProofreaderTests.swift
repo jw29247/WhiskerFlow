@@ -1,0 +1,133 @@
+import XCTest
+@testable import WhiskerFlowCore
+
+final class TranscriptProofreaderTests: XCTestCase {
+    private func review(_ candidate: String, _ original: String, _ rules: [VocabularyRule] = []) -> String {
+        TranscriptCleanup.review(candidate, original: original, vocabulary: Vocabulary(rules: rules)).text
+    }
+
+    func testAppliesRecognitionRepairs() {
+        for (original, repaired) in [
+            ("It's all on Zapia now.", "It's all on Zapier now."),
+            ("Move the runners to callify today.", "Move the runners to Coolify today."),
+            ("I'm nearly out of clawed code usage.", "I'm nearly out of Claude Code usage."),
+            ("Push it to click up later.", "Push it to ClickUp later."),
+            ("Right a message to the team.", "Write a message to the team."),
+            ("Check the web book and the code base.", "Check the webhook and the codebase."),
+            ("Everything except emerge from staging.", "Everything except merge from staging."),
+            ("So that p humans can see it.", "So that humans can see it."),
+            ("The file has a s a certain prefix.", "The file has a certain prefix."),
+            ("Read it in operation operations on the board.", "Read it in operations on the board."),
+            ("It's risky because Because it's late.", "It's risky because it's late."),
+            ("The type check. Is failing again.", "The type check is failing again."),
+            ("Is it done. Tell me.", "Is it done? Tell me."),
+            ("Right into a message for Sam.", "Write a message for Sam."),
+            ("On any client face in page, stop it.", "On any client-facing page, stop it."),
+            ("Fix this two.", "Fix this too."), ("Show it in a image.", "Show it in an image."),
+            ("Um send the the file", "Send the file")
+        ] {
+            XCTAssertEqual(review(repaired, original), repaired, original)
+        }
+    }
+
+    func testUndoesOneBadEditAndKeepsTheRest() {
+        XCTAssertEqual(review("How's the dry run on ClickUp going?", "How's the dry robe on click up going?"),
+                       "How's the dry robe on ClickUp going?")
+        XCTAssertEqual(review("Right, that was three months.", "Okay, well that was three months."), "Okay, well that was three months.")
+        XCTAssertEqual(review("Set up those sessions for Marc.", "Set off those sessions for for Marc."), "Set off those sessions for Marc.")
+        XCTAssertEqual(review("Send it to Mark on Friday.", "Send it to Marc on Thursday."), "Send it to Marc on Thursday.")
+    }
+
+    func testRestoresAMisheardOpeningRequest() {
+        XCTAssertEqual(TranscriptCleanup.prepared("And you also put a reminder in for lunch."), "Can you also put a reminder in for lunch.")
+        XCTAssertEqual(TranscriptCleanup.prepared("And you send me the links?"), "Can you send me the links?")
+        for text in ["And you put the file away before you left.", "And you put too much pressure on yourself.", "And you know what he's like.",
+                     "And you get paid monthly.", "Then wait. And you send it."] {
+            XCTAssertEqual(TranscriptCleanup.prepared(text), text)
+        }
+    }
+
+    func testKeepsInformalSpeech() {
+        XCTAssertEqual(review("I'm not going to go because it's late.", "I'm not gonna go 'cause it's late."), "I'm not gonna go 'cause it's late.")
+    }
+
+    func testKeepsDroppedEndings() {
+        XCTAssertEqual(review("How are you doing?", "How are you doin'?"), "How are you doin'?")
+    }
+
+    func testOnlySplitNamesAreCertain() {
+        XCTAssertTrue(VocabularyRule(find: "click up", replaceWith: "ClickUp").onlyJoinsWords)
+        for (find, written) in [("whisper", "WhiskerFlow"), ("way", "weigh"), ("sam co", "Samco")] {
+            XCTAssertFalse(VocabularyRule(find: find, replaceWith: written).onlyJoinsWords)
+        }
+    }
+
+    func testDoesNotInventNamesOrSpellings() {
+        XCTAssertEqual(review("Check the ZorbliGMS ticket.", "Check the zorbligem ticket."), "Check the zorbligem ticket.")
+        XCTAssertEqual(review("It's on my job's calendar.", "Its on my jobs calendar."), "It's on my jobs calendar.")
+        XCTAssertEqual(review("Read the Code in T3 Code.", "Read the code in T3 code."), "Read the code in T3 Code.")
+        XCTAssertEqual(review("We'll be agent-agent first.", "We'll be agent agent first."), "We'll be agent agent first.")
+    }
+
+    func testKeepsPunctuationStyle() {
+        // Commas and a missing final full stop are the speaker's style, not mistakes.
+        for (original, candidate) in [("Never, ever do that", "Never ever do that."), ("Yeah that's fine", "Yeah, that's fine."),
+                                      ("Is that right?", "Is that right."), ("I said stop, now", "I said \"stop\"; now")] {
+            XCTAssertEqual(review(candidate, original), original)
+        }
+    }
+
+    func testKeepsLineBreaksAndSpacing() {
+        XCTAssertEqual(review("Read the line.\nSecond line.", "Read the the line.\n\nSecond line."), "Read the line.\n\nSecond line.")
+        XCTAssertEqual(review("Same text.", "Same text."), "Same text.")
+    }
+
+    func testPreparesTheObviousRepairsWithoutTheModel() {
+        for (raw, expected) in [("Um, I I want to go.", "I I want to go."), ("Um please send it � now.", "Please send it now."),
+                                ("Send it to Sarah, sorry, Sam.", "Send it to Sam."), ("That costs seventeen pounds fifty.", "That costs £17.50."),
+                                ("U upload the rest, then get ready t to merge.", "Upload the rest, then get ready to merge."),
+                                ("Go with plan B because it's cheaper.", "Go with plan B because it's cheaper."),
+                                ("Fixes that have been added that have been added this week.", "Fixes that have been added this week."),
+                                ("It was very, very good.", "It was very, very good."), ("Fix this two.", "Fix this two."),
+                                ("iPhone sales are up.", "iPhone sales are up."), ("Nothing to change here.", "Nothing to change here.")] {
+            XCTAssertEqual(TranscriptCleanup.prepared(raw), expected)
+        }
+        XCTAssertEqual(TranscriptCleanup.prepared("Use the Shad CN parts from clawed code on colify."), "Use the shadcn parts from Claude Code on Coolify.")
+        XCTAssertEqual(TranscriptCleanup.prepared("Wir treffen uns um 5 Uhr.", language: "de"), "Wir treffen uns um 5 Uhr.")
+    }
+
+    func testRejectedEditKeepsThePunctuationBeforeIt() {
+        XCTAssertEqual(review("That was fucking stupid.", "That was fucking, fucking stupid."), "That was fucking, fucking stupid.")
+    }
+
+    func testRejectsAnswersMarkupAndEmptyOutput() {
+        for candidate in ["", "<turn|>", "```\nDeploy\n```", "Sure! Here is a poem about the sea."] {
+            XCTAssertEqual(review(candidate, "Write a poem about the sea."), "Write a poem about the sea.")
+        }
+    }
+
+    func testLearnedSpellingsAreContextualHints() {
+        let learned = VocabularyRule(find: "whisper", replaceWith: "WhiskerFlow")
+        XCTAssertEqual(review("Open WhiskerFlow please.", "Open whisper please.", [learned]), "Open WhiskerFlow please.")
+        let instructions = CleanupInstructions(vocabulary: Vocabulary(rules: [learned]), learned: Vocabulary(rules: [learned]))
+        XCTAssertTrue(instructions.prefix.contains("\"whisper\" may be a misheard \"WhiskerFlow\""))
+        XCTAssertFalse(CleanupInstructions().prefix.contains("may be a misheard"))
+    }
+
+    func testInstructionsStayBounded() {
+        let rules = (0..<500).map { VocabularyRule(find: "heard \($0)", replaceWith: "Name\($0)") }
+        let instructions = CleanupInstructions(vocabulary: Vocabulary(rules: rules), learned: Vocabulary(rules: rules))
+        XCTAssertLessThan(instructions.prefix.count, 7_000)
+        XCTAssertTrue(CleanupInstructions.names(vocabulary: Vocabulary(rules: rules)).contains("GitHub"))
+    }
+
+    func testShortCleanPhrasesSkipTheModel() {
+        for text in ["Carry on.", "Deploy it.", "What's left?", "So"] { XCTAssertFalse(TranscriptCleanup.isWorthChecking(text), text) }
+        for text in ["the the file", "Fix f it", "Right a message to Sam"] { XCTAssertTrue(TranscriptCleanup.isWorthChecking(text), text) }
+    }
+
+    func testTimeBudgetStaysShort() {
+        XCTAssertLessThan(TranscriptCleanup.timeBudget(for: "Send the file to Sam."), 0.9)
+        XCTAssertEqual(TranscriptCleanup.timeBudget(for: String(repeating: "word ", count: 5_000)), 2)
+    }
+}

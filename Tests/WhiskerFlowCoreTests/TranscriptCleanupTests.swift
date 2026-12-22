@@ -13,24 +13,15 @@ final class TranscriptCleanupTests: XCTestCase {
         XCTAssertNil(TranscriptCleanup.accepted("Send £451.51.", original: "Don't send four hundred and fifty-one pounds and fifty-one pence."))
     }
 
-    func testAmbiguousOpeningIsEditedSeparatelyFromLaterNarrative() {
-        let raw = "And you set a reminder for tomorrow.\n\nThen we can review the project."
-        let segments = TranscriptCleanup.segments(for: raw)
-        XCTAssertEqual(segments.map { $0.text + $0.suffix }.joined(), raw)
-        XCTAssertEqual(segments.first?.text, "And you set a reminder for tomorrow.")
-        XCTAssertEqual(segments.count, 2)
-        let repair = "And you set a reminder for Wednesday. No, Thursday please."
-        XCTAssertEqual(TranscriptCleanup.segments(for: repair).count, 1)
-    }
-
-    func testRetainsSafeSentenceRepairsWhenAnotherSentenceChangesMeaning() {
+    func testRetainsSafeRepairsWhenAnotherEditChangesMeaning() {
         let raw = "And you set a reminder for tomorrow. Ask Marc about it. This is fucking shit."
         let candidate = "Can you set a reminder for tomorrow? Ask Mark about it. This is very bad."
         XCTAssertNil(TranscriptCleanup.accepted(candidate, original: raw))
-        XCTAssertEqual(TranscriptCleanup.acceptedSentenceEdits(candidate, original: raw),
-                       "Can you set a reminder for tomorrow? Ask Marc about it. This is fucking shit.")
-        XCTAssertNil(TranscriptCleanup.acceptedSentenceEdits("Can you set a reminder for tomorrow?", original: raw))
-        XCTAssertNil(TranscriptCleanup.acceptedSentenceEdits("Keep it booked. Yes, send it.", original: "No, keep it booked. Don't send it."))
+        let review = TranscriptCleanup.review(candidate, original: raw)
+        XCTAssertTrue(review.text.hasSuffix("Ask Marc about it. This is fucking shit."), review.text)
+        XCTAssertGreaterThan(review.rejectedEdits, 0)
+        XCTAssertEqual(TranscriptCleanup.review("Keep it booked. Yes, send it.", original: "No, keep it booked. Don't send it.").text,
+                       "No, keep it booked. Don't send it.")
     }
 
     func testPreservesSwearingIncludingRepeatedEmphasis() {
@@ -67,13 +58,6 @@ final class TranscriptCleanupTests: XCTestCase {
         XCTAssertGreaterThan(segments.count, 1)
     }
 
-    func testSingleWordSpokenRepairIsResolvedInModelInput() {
-        let prompt = TranscriptCleanup.prompt(for: "Send it to Sarah, sorry, Sam.")
-        XCTAssertTrue(prompt.contains("<|turn>user\nSend it to Sam.<turn|>"))
-        let refusal = "No, I never agreed to that."
-        XCTAssertTrue(TranscriptCleanup.prompt(for: refusal).contains(refusal))
-    }
-
     func testAllowsBritishSpellingAndSmallTranscriptionCorrections() {
         XCTAssertEqual(TranscriptCleanup.accepted("Please organise the colour samples for the centre.",
                                                  original: "Please organize the color samples for the center."),
@@ -105,7 +89,6 @@ final class TranscriptCleanupTests: XCTestCase {
         let ordinary = "Please whisper so nobody hears us."
         XCTAssertEqual(TranscriptCleanup.accepted(ordinary, original: ordinary, vocabulary: vocabulary), ordinary)
         XCTAssertEqual(TranscriptCleanup.relevantVocabulary(for: ordinary, vocabulary: vocabulary).rules.map(\.find), ["whisper"])
-        XCTAssertFalse(TranscriptCleanup.prompt(for: ordinary, vocabulary: vocabulary).contains("Unrelated"))
     }
 
     func testRemovesRecognitionDebrisWithoutKeepingRandomSymbols() {

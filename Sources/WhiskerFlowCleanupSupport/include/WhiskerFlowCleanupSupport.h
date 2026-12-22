@@ -20,6 +20,14 @@ void wf_cleanup_free(wf_cleanup_model *model);
 // and 2 on a decode, context or output limit. Partial output is never accepted.
 int wf_cleanup_generate(wf_cleanup_model *model, const char *prompt, char *output,
                         int capacity, int max_tokens, double seconds, wf_cleanup_control *control);
+// Decodes the fixed instructions a rewrite starts from and keeps the result, so
+// later rewrites with the same prefix skip them. Returns 0 when ready.
+int wf_cleanup_prepare_prefix(wf_cleanup_model *model, const char *prefix, wf_cleanup_control *control);
+// Rewrites `text`, using the text itself as a draft of the answer: the output is
+// exactly what one-token-at-a-time greedy decoding gives, in far fewer decodes.
+// Same return values as wf_cleanup_generate.
+int wf_cleanup_rewrite(wf_cleanup_model *model, const char *prefix, const char *text, const char *suffix,
+                       char *output, int capacity, double seconds, wf_cleanup_control *control);
 #ifdef __cplusplus
 }
 #endif

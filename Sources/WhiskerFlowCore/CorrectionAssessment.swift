@@ -22,25 +22,13 @@ public enum CorrectionAssessment {
         let heard = correction.find.lowercased().filter(\.isLetter)
         let written = correction.replaceWith.lowercased().filter(\.isLetter)
         guard !heard.isEmpty, !written.isEmpty,
-              editDistance(heard, written) <= max(2, max(heard.count, written.count) / 2) else { return false }
+              EditDistance.between(heard, written) <= max(2, max(heard.count, written.count) / 2) else { return false }
         return sides.allSatisfy { side in
             !side.isEmpty && side.count <= DictionaryEntry.maximumLength
                 && !side.contains(where: \.isNumber)
                 && !side.contains(where: { "<>`{}[]/\\@£$€".contains($0) })
                 && !side.lowercased().split(whereSeparator: \.isWhitespace).contains(where: { TranscriptCleanup.protectedWords.contains(String($0)) })
         }
-    }
-
-    private static func editDistance(_ left: String, _ right: String) -> Int {
-        var previous = Array(0...right.count)
-        for (i, lhs) in left.enumerated() {
-            var row = [i + 1]
-            for (j, rhs) in right.enumerated() {
-                row.append(min(previous[j + 1] + 1, row[j] + 1, previous[j] + (lhs == rhs ? 0 : 1)))
-            }
-            previous = row
-        }
-        return previous[right.count]
     }
 
     public static func prompt(for correction: VocabularyCorrection, edit: CorrectionEdit, model: CleanupModel = .gemma4E2B) -> String {

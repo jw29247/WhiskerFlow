@@ -74,6 +74,22 @@ final class AppState {
         var recognizeCorrections = false
         var cleanupModel: CleanupModel?
         var cleanupVariety: CleanupEnglishVariety = .british
+        /// Shared and hand-written rules: always applied, before the model reads the
+        /// text. `vocabulary` adds corrections learned from edits when Cleanup is on.
+        var fixedVocabulary = Vocabulary()
+        private var learnedRules: [VocabularyRule] {
+            let fixed = Set(fixedVocabulary.rules.map { [$0.find, $0.replaceWith] })
+            return vocabulary.rules.filter { !fixed.contains([$0.find, $0.replaceWith]) }
+        }
+        /// A learned name whose words were only split ("click up" for ClickUp) is
+        /// as certain as a hand-written rule.
+        var certainVocabulary: Vocabulary {
+            Vocabulary(rules: fixedVocabulary.rules + learnedRules.filter(\.onlyJoinsWords))
+        }
+        var cleanupInstructions: CleanupInstructions {
+            let learned = learnedRules
+            return CleanupInstructions(vocabulary: vocabulary, learned: Vocabulary(rules: learned), variety: cleanupVariety)
+        }
         var hints: RecognizerHints = .none
         var purpose: AssistantController.CapturePurpose = .dictation
         var quickKind: AssistantRecordKind = .note
@@ -931,12 +947,8 @@ final class AppState {
         registeredShortcuts?.setSuspended(active)
     }
 
-    /// The team glossary plus the user's personal rules, applied to every
-    /// transcript. Personal rules override shared ones on conflict.
-    var effectiveVocabulary: Vocabulary {
-        dictationVocabulary(usesCleanup: settings.cleanupEnabled, includesClient: true)
-    }
-
+    /// The team glossary plus the user's personal rules. Personal rules override
+    /// shared ones on conflict.
     func dictationVocabulary(usesCleanup: Bool, includesClient: Bool) -> Vocabulary {
         let shared = includesClient ? Vocabulary.effective(shared: sharedVocabulary.vocabulary, personal: assistant.vocabulary) : sharedVocabulary.vocabulary
         return Vocabulary.effective(shared: shared, personal: usesCleanup ? dictionary.vocabulary : dictionary.explicitVocabulary)
@@ -2015,7 +2027,9 @@ final class AppState {
             let configuration = voiceNote ? nil : makeTranscriptionConfiguration()
             activeRecordingConfiguration = configuration
             if let configuration {
-                if let model = configuration.cleanupModel { cleanup.prewarm(model, foreground: true) }
+                if let model = configuration.cleanupModel {
+                    cleanup.prewarm(model, instructions: configuration.cleanupInstructions, foreground: true)
+                }
                 assistant.capturePurpose = .dictation
                 if let code = translationWarmUpLanguage {
                     let translator = translator
@@ -2888,6 +2902,7 @@ final class AppState {
             recognizeCorrections: assistant.saved.recognizeCorrections,
             cleanupModel: usesCleanup ? .gemma4E2B : nil,
             cleanupVariety: settings.cleanupVariety,
+            fixedVocabulary: dictationVocabulary(usesCleanup: false, includesClient: accountReady),
             hints: recognizerHints,
             purpose: assistant.capturePurpose,
             quickKind: assistant.quickCaptureKind,
@@ -2899,13 +2914,22 @@ final class AppState {
     func configureCleanup() {
         cleanup.configure(model: .gemma4E2B, enabled: settings.cleanupEnabled)
         automaticCorrections.configure(enabled: settings.cleanupEnabled && settings.rememberCorrections)
-        if settings.cleanupEnabled && !UIPreview.isEnabled && !isTestFixture { cleanup.prewarm(.gemma4E2B) }
+        if settings.cleanupEnabled && !UIPreview.isEnabled && !isTestFixture {
+            cleanup.prewarm(.gemma4E2B, instructions: makeTranscriptionConfiguration().cleanupInstructions)
+        }
     }
 
     private func cleanupText(_ text: String, configuration: TranscriptionJobConfiguration) async -> CleanupResult {
         guard let model = configuration.cleanupModel, configuration.writing.tone != .literal,
               configuration.purpose != .selectionInstruction else { return CleanupResult(text: text, outcome: "skipped") }
-        return await cleanup.clean(text, model: model, vocabulary: configuration.vocabulary, variety: configuration.cleanupVariety)
+        return await cleanup.clean(CompiledVocabulary(configuration.certainVocabulary).apply(to: text), model: model,
+                                   vocabulary: configuration.vocabulary, instructions: configuration.cleanupInstructions,
+                                   language: configuration.formatting.language)
+    }
+
+    /// Settings' "Try Cleanup": the same path a dictation takes.
+    func tryCleanup(_ text: String) async -> CleanupResult {
+        await cleanupText(text, configuration: makeTranscriptionConfiguration())
     }
 
     /// Apple's speech model for the chosen language, if it isn't Parakeet's.
