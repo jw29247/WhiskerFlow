@@ -204,7 +204,10 @@ public extension TranscriptCleanup {
         let start = max(0, removed.lowerBound - 6), end = min(source.count, removed.upperBound + 6)
         let context = source[start..<end].map(\.text).joined(separator: " ")
         let edited = (source[start..<removed.lowerBound] + output[added] + source[removed.upperBound..<end]).map(\.text).joined(separator: " ")
-        return accepted(edited, original: context, vocabulary: vocabulary) != nil
+        // The merge carries a question mark over from the words it replaces, so its
+        // absence from the proposal isn't a reason to refuse the repair.
+        let carriesQuestion = source[removed].last?.trail.contains("?") == true
+        return accepted(edited, original: carriesQuestion ? context.replacingOccurrences(of: "?", with: "") : context, vocabulary: vocabulary) != nil
     }
 }
 
@@ -305,8 +308,16 @@ private struct Merge {
         let lastSpace = removed.isEmpty ? " " : source[removed.upperBound - 1].space
         for (offset, piece) in pieces.enumerated() {
             let last = offset == pieces.count - 1
-            append(piece.text, space: allowed && last ? lastSpace : piece.space.isEmpty && !last ? " " : piece.space,
-                   ends: piece.endsSentence, ended: last && !removed.isEmpty ? source[removed.upperBound - 1].endsSentence : piece.endsSentence)
+            let trail = allowed && last && !removed.isEmpty
+                ? ending(source[removed.upperBound - 1].trail, piece.trail, atEnd: removed.upperBound == source.count) : piece.trail
+            append(piece.lead + piece.core + trail, space: allowed && last ? lastSpace : piece.space.isEmpty && !last ? " " : piece.space,
+                   ends: trail.contains { ".?!".contains($0) }, ended: last && !removed.isEmpty ? source[removed.upperBound - 1].endsSentence : piece.endsSentence)
+        }
+        // "Is it done done?": the question outlives the word that carried its mark.
+        if allowed, pieces.isEmpty, source[removed.upperBound - 1].trail.contains("?"), removed.lowerBound > 0,
+           !source[removed.lowerBound - 1].endsSentence, let word = words.last, !word.hasSuffix("?") {
+            words[words.count - 1] = String(word.reversed().drop { ".,!:".contains($0) }.reversed()) + "?"
+            atStart = true
         }
         // A removed end of text leaves the words before it as the new end.
         if allowed, pieces.isEmpty, removed.upperBound == source.count, !spaces.isEmpty { spaces[spaces.count - 1] = "" }
@@ -318,6 +329,11 @@ private struct Merge {
         lastEditApplied = allowed
     }
 
+    /// A repaired word keeps a question mark, and the end of the text stays as spoken.
+    private func ending(_ from: String, _ to: String, atEnd: Bool) -> String {
+        from.contains("?") || (atEnd && !to.contains("?")) ? from : to
+    }
+
     private mutating func append(_ word: String, space: String, ends: Bool, ended: Bool) {
         words.append(word)
         spaces.append(space)
@@ -327,8 +343,12 @@ private struct Merge {
 
     private func casing(_ from: Piece, _ to: Piece, isName: Bool) -> String {
         guard from.core != to.core else { return from.core }
-        // "thats" is a contraction; "jobs" to "job's" is a guess.
-        if to.key.hasSuffix("s"), to.core.contains("'"), !from.core.contains("'"), !Self.contracted.contains(to.key) { return from.core }
+        // "Well" and "we'll" are different words, so an apostrophe only goes where
+        // the spelling without it can't be anything else.
+        let spoken = from.core.lowercased().replacingOccurrences(of: "’", with: "'"), written = to.core.lowercased()
+        if spoken != written, spoken.contains("'") || written.contains("'"), to.key != "its", spoken.contains("'") || !Self.contracted.contains(to.key) {
+            return from.core
+        }
         if isName || from.core.dropFirst().contains(where: \.isUppercase) && from.core.contains(where: \.isLowercase) { return to.core }
         guard let first = from.core.first, let proposed = to.core.first else { return from.core }
         let restIsShouted = to.core.count > 1 && to.core.allSatisfy { !$0.isLetter || $0.isUppercase }
@@ -353,7 +373,10 @@ private struct Merge {
         return source[i + 1].key == output[j + 1].key ? from : to
     }
 
-    private static let contracted: Set<String> = ["thats", "lets", "its", "whats", "theres", "heres", "whos", "hes", "shes", "wheres", "hows"]
+    private static let contracted: Set<String> = [
+        "thats", "lets", "its", "whats", "theres", "heres", "hes", "shes", "wheres", "hows", "im", "ive", "youre", "youve", "youll", "theyre", "theyve",
+        "theyll", "weve", "dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "werent", "hasnt", "havent", "hadnt", "couldnt", "wouldnt", "shouldnt"
+    ]
 
     private func isPronoun(_ piece: Piece) -> Bool { ["i", "im", "ill", "ive", "id"].contains(piece.key) }
 }

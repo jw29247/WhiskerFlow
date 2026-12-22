@@ -62,6 +62,25 @@ final class TranscriptProofreaderTests: XCTestCase {
         }
     }
 
+    func testApostrophesDoNotSwapWords() {
+        for (original, candidate) in [("We'll send it tomorrow.", "Well send it tomorrow."), ("We were ready to go.", "We we're ready to go."),
+                                      ("Well done.", "We'll done."), ("I'll wait.", "Ill wait."), ("She'll go.", "Shell go."), ("I can't.", "I cant.")] {
+            XCTAssertEqual(review(candidate, original), original)
+        }
+        for (original, repaired) in [("I dont know.", "I don't know."), ("Thats fine.", "That's fine."), ("Its fine.", "It's fine.")] {
+            XCTAssertEqual(review(repaired, original), repaired)
+        }
+        XCTAssertEqual(review("It is its own thing.", "It is it's own thing."), "It is its own thing.")
+    }
+
+    func testRepairsKeepTheQuestion() {
+        XCTAssertEqual(review("Can you check GitHub.", "Can you check git hub?"), "Can you check GitHub?")
+        XCTAssertEqual(review("Can you check GitHub. Then merge.", "Can you check git hub? Then merge."), "Can you check GitHub? Then merge.")
+        XCTAssertEqual(review("Is it done. Tell me.", "Is it done done? Tell me."), "Is it done? Tell me.")
+        XCTAssertEqual(review("Is it done", "Is it done done?"), "Is it done?")
+        XCTAssertEqual(review("Check GitHub.", "Check git hub"), "Check GitHub")
+    }
+
     func testNeverChangesAFigure() {
         for (original, candidate) in [("Send £1,500 to Sam.", "Send £15.00 to Sam."), ("Set the rate to 15% today.", "Set the rate to 15 today."),
                                       ("Set the rate to 15 today.", "Set the rate to 15% today."), ("Meet at 10:30 today.", "Meet at 1030 today."),
