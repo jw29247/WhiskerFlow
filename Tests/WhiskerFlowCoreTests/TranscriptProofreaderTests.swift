@@ -62,6 +62,16 @@ final class TranscriptProofreaderTests: XCTestCase {
         }
     }
 
+    func testNeverChangesAFigure() {
+        for (original, candidate) in [("Send £1,500 to Sam.", "Send £15.00 to Sam."), ("Set the rate to 15% today.", "Set the rate to 15 today."),
+                                      ("Set the rate to 15 today.", "Set the rate to 15% today."), ("Meet at 10:30 today.", "Meet at 1030 today."),
+                                      ("Pick 5-10 of them.", "Pick 510 of them."), ("Pick 10 20 of them.", "Pick 1020 of them."),
+                                      ("It's -10 outside.", "It's 10 outside."), ("Pay £50 now.", "Pay $50 now."), ("Open T4 Code now.", "Open T3 Code now.")] {
+            XCTAssertEqual(review(candidate, original), original)
+        }
+        XCTAssertEqual(review("It has a 3-month term.", "It has a 3 month term."), "It has a 3-month term.")
+    }
+
     func testDoesNotInventNamesOrSpellings() {
         XCTAssertEqual(review("Check the ZorbliGMS ticket.", "Check the zorbligem ticket."), "Check the zorbligem ticket.")
         XCTAssertEqual(review("It's on my job's calendar.", "Its on my jobs calendar."), "It's on my jobs calendar.")

@@ -72,6 +72,17 @@ final class DictatedNumberFormatterTests: XCTestCase {
         XCTAssertEqual(DictatedNumberFormatter.format("It took one hundred and one attempts."), "It took 101 attempts.")
     }
 
+    func testCountsBeforeOrdinalAdjectivesKeepTheirValue() {
+        for (spoken, expected) in [("Book twenty first-class tickets.", "Book 20 first-class tickets."),
+                                   ("Buy twenty second-hand chairs.", "Buy 20 second-hand chairs."),
+                                   ("Buy twenty second hand chairs.", "Buy 20 second hand chairs."),
+                                   ("Set the twenty second timer.", "Set the twenty second timer."),
+                                   ("Set a twenty-second timer.", "Set a twenty-second timer."),
+                                   ("It's due on the twenty second.", "It's due on the 22nd.")] {
+            XCTAssertEqual(DictatedNumberFormatter.format(spoken), expected)
+        }
+    }
+
     func testNeverConvertsPartOfAnAmount() {
         for text in ["The hundred and forty-two pounds went missing.", "Another hundred and five people came.", "The thousand and one nights."] {
             XCTAssertEqual(DictatedNumberFormatter.format(text), text)

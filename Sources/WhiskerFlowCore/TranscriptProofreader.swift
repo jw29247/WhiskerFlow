@@ -159,18 +159,29 @@ public extension TranscriptCleanup {
 
     private static let informal: Set<String> = ["gonna", "wanna", "gotta", "kinda", "sorta", "dunno", "cause", "cos", "cuz", "yeah", "yep", "nah", "innit", "aint", "lol"]
 
+    /// Whole written numbers, with their sign, currency, separators and percent sign.
+    private static func figures(_ pieces: ArraySlice<Piece>) -> [String] {
+        let text = pieces.map(\.text).joined(separator: " ")
+        return figurePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+    }
+
+    private static let figurePattern = try! NSRegularExpression(pattern: #"[-+£$€]*\d+(?:[.,:/-]\d+)*%?"#)
+
     private static func isSafe(_ removed: Range<Int>, _ added: Range<Int>, source: [Piece], output: [Piece],
                                names: KnownNames, vocabulary: Vocabulary) -> Bool {
         let before = source[removed].map(\.key).joined(), after = output[added].map(\.key).joined()
         // Only spacing or hyphens moved: "code base" and "codebase".
         if removed.count > 1, Set(source[removed].map(\.key)).count == 1, added.count == 1 { return output[added.lowerBound].key == source[removed.lowerBound].key }
-        if !before.isEmpty, before.filter(\.isLetter) == after.filter(\.isLetter), before.filter(\.isNumber) == after.filter(\.isNumber) { return true }
+        // None of the shortcuts below may touch a figure: a moved decimal point or a
+        // lost percent sign goes to the full checks instead.
+        let sameFigures = figures(source[removed]) == figures(output[added])
+        if sameFigures, !before.isEmpty, before.filter(\.isLetter) == after.filter(\.isLetter) { return true }
         let written = output[added].map(\.core).joined(separator: " ")
         // "gonna" and "'cause" are how the person talks.
         if !added.isEmpty, source[removed].contains(where: { informal.contains($0.key) || ($0.key.hasSuffix("in") && $0.trail.hasPrefix("'")) }) { return false }
         // One word heard as two: "web book" for "webhook".
-        if (2...3).contains(removed.count), added.count == 1, after.count >= 6, before.allSatisfy(\.isLetter), EditDistance.between(before, after.filter(\.isLetter)) <= (after.count >= 10 ? 2 : 1) { return true }
-        if removed.count <= 4, added.count <= 3, names.matches(written, heard: before) { return true }
+        if sameFigures, (2...3).contains(removed.count), added.count == 1, after.count >= 6, before.allSatisfy(\.isLetter), EditDistance.between(before, after.filter(\.isLetter)) <= (after.count >= 10 ? 2 : 1) { return true }
+        if sameFigures, removed.count <= 4, added.count <= 3, names.matches(written, heard: before) { return true }
         // A saved correction, where the model judged that it fits.
         if vocabulary.rules.contains(where: { $0.replaceWith == written && $0.find.lowercased().filter { $0.isLetter || $0.isNumber } == before }) { return true }
         // A brand-style spelling that isn't a known name is the model's invention.

@@ -31,6 +31,7 @@ public enum DictatedNumberFormatter {
         "first": (1, "st"), "second": (2, "nd"), "third": (3, "rd"), "fourth": (4, "th"), "fifth": (5, "th"),
         "sixth": (6, "th"), "seventh": (7, "th"), "eighth": (8, "th"), "ninth": (9, "th")
     ]
+    private static let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
     private static let units: Set<String> = ["ounce", "ounces", "oz", "lb", "lbs", "stone", "kg", "kilo", "kilos", "gram", "grams", "percent", "am", "pm", "degree", "degrees"]
     private static let limit: UInt64 = 999_999_999_999_999
     private static let tokenPattern = try! NSRegularExpression(pattern: #"[+-]?\d+(?:,\d{3})*(?:\.\d+)?|[\p{L}]+(?:['’][\p{L}]+)?|[£$€]"#)
@@ -77,12 +78,20 @@ public enum DictatedNumberFormatter {
                 index = spelled
                 continue
             }
-            // "Thirty first" is a date, so it is written as one: 31st.
+            // "The thirty first of May" is a date: 31st. "Twenty first-class tickets"
+            // is a count, and "the twenty second timer" could be either, so it stays.
             if end == start + 1, let tens = small[tokens[start].word], tens >= 20, end < tokens.count, let unit = ordinals[tokens[end].word],
                joined(tokens, start, end, in: text) {
-                edits.append((tokens[start].range.lowerBound..<tokens[end].range.upperBound, "\(tens + unit.value)\(unit.suffix)"))
-                index = end + 1
-                continue
+                let previous = start > 0 ? tokens[start - 1].word : ""
+                let gap = end + 1 < tokens.count ? text[tokens[end].range.upperBound..<tokens[end + 1].range.lowerBound] : text[tokens[end].range.upperBound...]
+                let endsClause = end + 1 == tokens.count || gap.contains { ".,;:!?\n".contains($0) }
+                let named = end + 1 < tokens.count && gap == " " && (tokens[end + 1].word == "of" || months.contains(tokens[end + 1].word))
+                if named || (endsClause && !gap.contains("-")) {
+                    edits.append((tokens[start].range.lowerBound..<tokens[end].range.upperBound, "\(tens + unit.value)\(unit.suffix)"))
+                    index = end + 1
+                    continue
+                }
+                if previous == "the" || months.contains(previous) || !spaced(tokens, end, in: text) { index = end + 1; continue }
             }
             if !foreignPrefix, prefix || (hasPounds && !isWeight(tokens, start: start, unit: end, in: text)) {
                 if hasPounds { end += 1 }
