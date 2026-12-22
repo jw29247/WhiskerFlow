@@ -17,23 +17,55 @@ final class DictionaryStore {
     /// recovery, and the legacy vocabulary keeps dictation working meanwhile.
     @ObservationIgnored private var loadFailed = false
 
+    @ObservationIgnored private var unlockObserver: NSObjectProtocol?
+
     init(fileURL: URL? = nil, legacyVocabulary: Vocabulary = Vocabulary(), now: Date = Date()) {
         self.fileURL = fileURL
-        if let fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
-            do {
-                dictionary = try JSONDecoder().decode(UserDictionary.self, from: Data(contentsOf: fileURL))
-                // Earlier builds migrated a blank legacy rule as an empty entry.
-                var cleaned = dictionary
-                cleaned.entries.removeAll { $0.origin == .migrated && $0.heard.isEmpty && $0.written.isEmpty }
-                if cleaned != dictionary { save(cleaned) }
-            } catch {
-                loadFailed = true
-                dictionary = .migrating(from: legacyVocabulary, at: now)
-                errorMessage = "Your corrections file could not be opened, so changes won’t be saved. The original file has been kept."
-            }
-        } else {
-            dictionary = .migrating(from: legacyVocabulary, at: now)
-            if fileURL != nil { save(dictionary) }
+        dictionary = .migrating(from: legacyVocabulary, at: now)
+        guard let fileURL else { return }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { save(dictionary); return }
+        load()
+        // Builds up to 2.3.0 saved this file so that macOS 27 can't open it while
+        // the screen is locked. Launched then, wait for the unlock and read it.
+        guard loadFailed else { return }
+        unlockObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.retryLoading() }
+        }
+    }
+
+    deinit {
+        if let unlockObserver { DistributedNotificationCenter.default().removeObserver(unlockObserver) }
+    }
+
+    private func load() {
+        guard let fileURL else { return }
+        do {
+            var loaded = try JSONDecoder().decode(UserDictionary.self, from: Data(contentsOf: fileURL))
+            loadFailed = false
+            errorMessage = nil
+            // Earlier builds migrated a blank legacy rule as an empty entry.
+            let count = loaded.entries.count
+            loaded.entries.removeAll { $0.origin == .migrated && $0.heard.isEmpty && $0.written.isEmpty }
+            dictionary = loaded
+            let protection = try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.protectionKey] as? FileProtectionType
+            if loaded.entries.count != count || protection == .completeUnlessOpen { save(loaded) }
+        } catch {
+            loadFailed = true
+            errorMessage = "Your corrections file could not be opened, so changes won’t be saved. The original file has been kept."
+        }
+    }
+
+    /// Reads the file again after a launch that couldn't, and adds anything
+    /// entered since then.
+    func retryLoading() {
+        guard loadFailed else { return }
+        let session = dictionary.entries.filter { $0.origin != .migrated }
+        load()
+        guard !loadFailed, !session.isEmpty else { return }
+        update { saved in
+            saved.entries += session.filter { entry in !saved.entries.contains { $0.pair == entry.pair } }
         }
     }
 
@@ -92,7 +124,7 @@ final class DictionaryStore {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys]
                 encoder.dateEncodingStrategy = .deferredToDate
-                try encoder.encode(next).write(to: fileURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+                try encoder.encode(next).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
             }
             dictionary = next

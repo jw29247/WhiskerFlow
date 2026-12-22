@@ -37,6 +37,24 @@ final class DictionaryStoreTests: XCTestCase {
         XCTAssertEqual(DictionaryStore(fileURL: url, legacyVocabulary: legacy).entries.map(\.written), ["iPhone"])
     }
 
+    /// What a launch behind the lock screen looks like on macOS 27.
+    func testFileUnreadableAtLaunchIsReadLaterAndKeepsWhatWasAddedSince() throws {
+        let url = root.appendingPathComponent("dictionary.json")
+        DictionaryStore(fileURL: url).add(.word("Figma"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        let store = DictionaryStore(fileURL: url)
+        XCTAssertTrue(store.entries.isEmpty)
+        store.add(.word("Zorblet"))
+        store.retryLoading()
+        XCTAssertNotNil(store.errorMessage, "still unreadable")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        store.retryLoading()
+        XCTAssertNil(store.errorMessage)
+        XCTAssertEqual(store.entries.map(\.written), ["Figma", "Zorblet"])
+        XCTAssertEqual(DictionaryStore(fileURL: url).entries.map(\.written), ["Figma", "Zorblet"])
+    }
+
     func testCorruptFileIsKeptAndLegacyRulesStillApply() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let url = root.appendingPathComponent("dictionary.json")
