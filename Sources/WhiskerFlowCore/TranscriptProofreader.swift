@@ -98,14 +98,8 @@ public extension TranscriptCleanup {
         let legible = String(raw.unicodeScalars.filter { !["\u{FFFD}", "\u{200B}", "\u{FEFF}"].contains($0) })
         let named = unambiguousNames.apply(to: legible)
         let text = TranscriptFormatter.format(DictatedNumberFormatter.format(named), options: .init(removeFillerWords: true, language: language))
-        let repaired = restoringRequest([
-            // "U upload", "ready t to": a letter said, then its word. Recognisers write
-            // real letters as capitals ("plan B because"), so a capital counts only
-            // at the start of a sentence.
-            ("(?<![\\w'’-])([b-hj-z]) (?=\\1[a-z])", ""),
-            ("(^|[.!?] )([B-HJ-Z]) (?=(?i:\\2)[a-z])", "$1"),
-            ("[ \t]{2,}", " ")
-        ].reduce(removingRepeatedPhrases(SpokenSelfCorrection.resolve(text))) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) })
+        let repaired = restoringRequest(removingRepeatedPhrases(SpokenSelfCorrection.resolve(text))
+            .replacingOccurrences(of: "[ \t]{2,}", with: " ", options: .regularExpression))
         guard let first = raw.first(where: { !$0.isWhitespace }), first.isUppercase, let start = repaired.first, start.isLowercase,
               repaired.prefix(4) != raw.prefix(4) else { return repaired }
         return start.uppercased() + repaired.dropFirst()
@@ -180,6 +174,15 @@ public extension TranscriptCleanup {
 
     private static let informal: Set<String> = ["gonna", "wanna", "gotta", "kinda", "sorta", "dunno", "cause", "cos", "cuz", "yeah", "yep", "nah", "innit", "aint", "lol"]
 
+    private static let compounds: Set<String> = [
+        "backend", "backup", "birthday", "bookmark", "breakpoint", "bugfix", "changelog", "chatbot", "checkbox", "checklist", "checkout", "codebase",
+        "dashboard", "database", "deadline", "desktop", "download", "dropdown", "endpoint", "feedback", "filename", "footer", "framework", "frontend",
+        "handover", "headline", "homepage", "inbox", "keyboard", "laptop", "layout", "localhost", "metadata", "namespace", "newsletter", "onboarding",
+        "password", "placeholder", "playlist", "plugin", "popup", "roadmap", "runtime", "screenshot", "sidebar", "signup", "smartphone", "spreadsheet",
+        "subdomain", "subtask", "subtasks", "timeline", "timestamp", "toolbar", "typecheck", "upload", "username", "voicemail", "webhook", "webhooks",
+        "webinar", "webpage", "website", "whiteboard", "wireframe", "workflow", "workspace"
+    ]
+
     /// Whole written numbers, with their sign, currency, separators and percent sign.
     private static func figures(_ pieces: ArraySlice<Piece>) -> [String] {
         let text = pieces.map(\.text).joined(separator: " ")
@@ -196,12 +199,23 @@ public extension TranscriptCleanup {
         // None of the shortcuts below may touch a figure: a moved decimal point or a
         // lost percent sign goes to the full checks instead.
         let sameFigures = figures(source[removed]) == figures(output[added])
-        if sameFigures, !before.isEmpty, before.filter(\.isLetter) == after.filter(\.isLetter) { return true }
+        // The same words with a hyphen added or removed, or initials closed up ("H R").
+        let heardWords = source[removed].flatMap { $0.key.split(separator: "-") }, writtenWords = output[added].flatMap { $0.key.split(separator: "-") }
+        if sameFigures, !heardWords.isEmpty, heardWords == writtenWords { return true }
+        if removed.count > 1, added.count == 1, source[removed].allSatisfy({ $0.core.count == 1 && $0.core.first?.isUppercase == true }),
+           source[removed].map(\.core).joined() == output[added.lowerBound].core { return true }
         let written = output[added].map(\.core).joined(separator: " ")
         // "gonna" and "'cause" are how the person talks.
         if !added.isEmpty, source[removed].contains(where: { informal.contains($0.key) || ($0.key.hasSuffix("in") && $0.trail.hasPrefix("'")) }) { return false }
-        // One word heard as two: "web book" for "webhook".
-        if sameFigures, (2...3).contains(removed.count), added.count == 1, after.count >= 6, before.allSatisfy(\.isLetter), EditDistance.between(before, after.filter(\.isLetter)) <= (after.count >= 10 ? 2 : 1) { return true }
+        // One word heard as two or three: "web book" for "webhook". Equal letters
+        // prove nothing ("not able" and "notable"), so only known compounds and
+        // hyphenated forms count.
+        if sameFigures, (2...3).contains(removed.count), added.count == 1, before.allSatisfy(\.isLetter),
+           !source[removed].contains(where: { protectedWords.contains($0.key) }) {
+            let joined = after.filter(\.isLetter), distance = EditDistance.between(before, joined)
+            if compounds.contains(joined), distance <= 1 { return true }
+            if after.contains("-"), joined.count >= 10, distance <= 2 { return true }
+        }
         if sameFigures, removed.count <= 4, added.count <= 3, names.matches(written, heard: before) { return true }
         // A saved correction, where the model judged that it fits.
         if vocabulary.rules.contains(where: { $0.replaceWith == written && $0.find.lowercased().filter { $0.isLetter || $0.isNumber } == before }) { return true }
@@ -213,7 +227,16 @@ public extension TranscriptCleanup {
            Homophones.contains(source[removed.lowerBound].key, after) { return true }
         if added.isEmpty {
             // A stray consonant left by a stutter: "so that p humans can see", "has a s a certain".
-            let rest = source[removed].filter { !($0.key.count == 1 && $0.core.first?.isLowercase == true && !["a", "i"].contains($0.key)) }.map(\.key)
+            // A letter beside another letter or an operator is a symbol: "p plus q".
+            func isLetter(_ piece: Piece) -> Bool { piece.key.count == 1 && piece.core.first?.isLowercase == true && !["a", "i"].contains(piece.key) }
+            let operators: Set = ["plus", "minus", "times", "equals", "over", "squared"], links: Set = ["is", "and", "or", "to", "of"]
+            let stray = source[removed.upperBound - 1].key
+            let nearby = source[max(0, removed.lowerBound - 4)..<removed.lowerBound] + source[removed.upperBound..<min(source.count, removed.upperBound + 4)]
+            let symbolic = nearby.contains(where: isLetter) || source[removed.upperBound...].first.map {
+                operators.contains($0.key) || (links.contains($0.key) && !$0.key.hasPrefix(stray))
+            } == true
+            if symbolic, source[removed].contains(where: isLetter) { return false }
+            let rest = source[removed].filter { !isLetter($0) }.map(\.key)
             let following = source[removed.upperBound...].prefix(rest.count).map(\.key)
             let preceding = source[..<removed.lowerBound].suffix(rest.count).map(\.key)
             if rest.count < removed.count, rest.isEmpty || rest == following || rest == preceding { return true }

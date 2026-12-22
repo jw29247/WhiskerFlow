@@ -86,6 +86,18 @@ final class TranscriptProofreaderTests: XCTestCase {
         XCTAssertEqual(review("Check GitHub.", "Check git hub"), "Check GitHub")
     }
 
+    func testJoinedWordsKeepTheirMeaning() {
+        for (original, candidate) in [("We are now here.", "We are nowhere."), ("It is not able.", "It is notable."), ("They may be late.", "They maybe late."),
+                                      ("Take a part of it.", "Take apart of it."), ("Compute p plus q.", "Compute plus q."),
+                                      ("We need to re-sign it.", "We need to resign it."), ("We need to re sign it.", "We need to resign it.")] {
+            XCTAssertEqual(review(candidate, original), original)
+        }
+        for (original, repaired) in [("Ask H R first.", "Ask HR first."), ("Block it site wide.", "Block it site-wide."), ("Open the side bar.", "Open the sidebar."),
+                                     ("Get ready t to merge.", "Get ready to merge.")] {
+            XCTAssertEqual(review(repaired, original), repaired)
+        }
+    }
+
     func testNeverChangesAFigure() {
         for (original, candidate) in [("Send £1,500 to Sam.", "Send £15.00 to Sam."), ("Set the rate to 15% today.", "Set the rate to 15 today."),
                                       ("Set the rate to 15 today.", "Set the rate to 15% today."), ("Meet at 10:30 today.", "Meet at 1030 today."),
@@ -119,7 +131,8 @@ final class TranscriptProofreaderTests: XCTestCase {
     func testPreparesTheObviousRepairsWithoutTheModel() {
         for (raw, expected) in [("Um, I I want to go.", "I I want to go."), ("Um please send it � now.", "Please send it now."),
                                 ("Send it to Sarah, sorry, Sam.", "Send it to Sam."), ("That costs seventeen pounds fifty.", "That costs £17.50."),
-                                ("U upload the rest, then get ready t to merge.", "Upload the rest, then get ready to merge."),
+                                ("C code runs faster than Python.", "C code runs faster than Python."),
+                                ("Compute p plus q.", "Compute p plus q."),
                                 ("Go with plan B because it's cheaper.", "Go with plan B because it's cheaper."),
                                 ("Fixes that have been added that have been added this week.", "Fixes that have been added this week."),
                                 ("It was very, very good.", "It was very, very good."),
