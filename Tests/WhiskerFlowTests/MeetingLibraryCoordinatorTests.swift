@@ -7,6 +7,9 @@ import WhiskerFlowCore
 
 @MainActor
 final class MeetingLibraryCoordinatorTests: XCTestCase {
+    /// Yesterday: a fixed date falls out of the 90-day retention sooner or later.
+    private nonisolated static let startedAtMs = (Int64(Date().timeIntervalSince1970) - 86_400) * 1000
+
     private var roots: [URL] = []
 
     override func tearDown() {
@@ -62,7 +65,7 @@ final class MeetingLibraryCoordinatorTests: XCTestCase {
         )
         let sessionID = UUID()
         try store.beginSession(sessionID: sessionID, meetingID: nil, expectedChunkCounts: [.microphone: 1, .system: 1, .mixed: 1],
-                               title: "Design review", occurredAtMs: 1_790_000_000_000)
+                               title: "Design review", occurredAtMs: Self.startedAtMs)
         if chunks {
             for track in MeetingAudioTrack.allCases {
                 _ = try store.writeChunk(sessionID: sessionID, track: track, sequence: 0, startMs: 0, endMs: 60_000,
@@ -86,7 +89,7 @@ final class MeetingLibraryCoordinatorTests: XCTestCase {
     /// dictation span, then the stop.
     private func recordLiveMoments(_ f: Fixture) throws {
         f.library.beginRecording(sessionID: f.sessionID, title: "Design review",
-                                 startedAt: Date(timeIntervalSince1970: 1_790_000_000), calendarEventID: nil)
+                                 startedAt: Date(timeIntervalSince1970: TimeInterval(Self.startedAtMs / 1000)), calendarEventID: nil)
         try f.library.addNote(sessionID: f.sessionID, text: "Scope agreed — confirm budget", elapsedMs: 6_000)
         f.library.beginDictation(sessionID: f.sessionID, atMs: 1_000)
         f.library.endDictation(sessionID: f.sessionID, atMs: 5_500)
@@ -165,7 +168,7 @@ final class MeetingLibraryCoordinatorTests: XCTestCase {
             return "bookmark-\(requests.count)"
         }
         f.library.beginRecording(sessionID: f.sessionID, title: "Design review",
-                                 startedAt: Date(timeIntervalSince1970: 1_790_000_000), calendarEventID: nil)
+                                 startedAt: Date(timeIntervalSince1970: TimeInterval(Self.startedAtMs / 1000)), calendarEventID: nil)
         try f.library.addNote(sessionID: f.sessionID, text: text, elapsedMs: 6_000)
         f.library.finishRecording(f.sessionID, endedAtMs: 60_000, coachRecap: nil, bookmarks: [])
 
