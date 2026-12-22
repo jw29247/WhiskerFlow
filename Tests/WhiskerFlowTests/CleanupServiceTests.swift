@@ -8,9 +8,9 @@ final class CleanupServiceTests: XCTestCase {
     func testFormatsNumbersWhenTheAIIsSkippedForAnOversizedTranscript() async {
         let service = CleanupService()
         service.configure(model: .gemma4E2B, enabled: true)
-        let input = "Pay four hundred and fifty-one pounds and fifty-one pence. " + String(repeating: "Other wording. ", count: 400)
+        let input = "Pay four hundred and fifty-one pounds and fifty-one pence. " + String(repeating: "Other wording. ", count: 600)
         let result = await service.clean(input, model: .gemma4E2B)
-        XCTAssertEqual(result.text, "Pay £451.51. " + String(repeating: "Other wording. ", count: 400))
+        XCTAssertEqual(result.text, "Pay £451.51." + String(repeating: " Other wording.", count: 600))
         XCTAssertEqual(result.outcome, "formatted")
         XCTAssertFalse(service.needsShutdown)
     }
@@ -25,6 +25,16 @@ final class CleanupServiceTests: XCTestCase {
         XCTAssertEqual(wf_cleanup_can_load(2 * gib, 2 * gib + reserve - 1, 2, 1), 0)
         XCTAssertEqual(wf_cleanup_can_load(2 * gib, 8 * gib, 4, 1), 0)
         XCTAssertEqual(wf_cleanup_can_load(UInt64.max, 3 * gib, 1, 1), 0)
+    }
+
+    func testShortCleanPhraseIsDeliveredWithoutTheModel() async {
+        let service = CleanupService()
+        service.configure(model: .gemma4E2B, enabled: true)
+        let started = ProcessInfo.processInfo.systemUptime
+        let result = await service.clean("Carry on.", model: .gemma4E2B)
+        XCTAssertEqual(result.text, "Carry on.")
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 0.1)
+        XCTAssertFalse(service.needsShutdown, "the model was never asked for")
     }
 
     func testDisabledCleanupReturnsOriginalWithoutLoadingAModel() async {

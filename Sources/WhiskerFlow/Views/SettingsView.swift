@@ -130,8 +130,13 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                Toggle("Show recording panel", isOn: $appState.settings.showRecordingPanel)
+                Text("The floating panel that says Listening while you dictate. With it off you still see a message if a dictation fails, and voice notes still show it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Toggle("Live transcription", isOn: $appState.settings.liveTranscription)
-                Text("Show what's being heard in the recording panel while you speak. The pasted text still comes from a full pass when you finish.")
+                Text("Show what's being heard in the recording panel and main window while you speak. The pasted text still comes from a full pass when you finish.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -166,6 +171,7 @@ struct SettingsView: View {
         Form {
             Section("App") {
                 Toggle("Show in menu bar", isOn: $appState.settings.showMenuBarExtra)
+                Toggle("Meeting Record button in menu bar panel", isOn: $appState.settings.showMeetingRecordButton)
                 Toggle("Show Dock icon", isOn: $appState.settings.showDockIcon)
                 LaunchAtLoginRow(controller: appState.settings.launchAtLogin)
             }

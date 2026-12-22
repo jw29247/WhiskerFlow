@@ -27,6 +27,12 @@ public enum DictatedNumberFormatter {
     private static let scales: [String: UInt64] = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]
     private static let pounds: Set<String> = ["pound", "pounds", "gbp"]
     private static let pence: Set<String> = ["pence", "penny", "pennies"]
+    private static let ordinals: [String: (value: UInt64, suffix: String)] = [
+        "first": (1, "st"), "second": (2, "nd"), "third": (3, "rd"), "fourth": (4, "th"), "fifth": (5, "th"),
+        "sixth": (6, "th"), "seventh": (7, "th"), "eighth": (8, "th"), "ninth": (9, "th")
+    ]
+    private static let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+    private static let units: Set<String> = ["ounce", "ounces", "oz", "lb", "lbs", "stone", "kg", "kilo", "kilos", "gram", "grams", "percent", "am", "pm", "degree", "degrees"]
     private static let limit: UInt64 = 999_999_999_999_999
     private static let tokenPattern = try! NSRegularExpression(pattern: #"[+-]?\d+(?:,\d{3})*(?:\.\d+)?|[\p{L}]+(?:['’][\p{L}]+)?|[£$€]"#)
     private static let linkPattern = try! NSRegularExpression(
@@ -56,6 +62,52 @@ public enum DictatedNumberFormatter {
             let hasPence = end < tokens.count && pence.contains(tokens[end].word)
                 && joined(tokens, end - 1, end, in: text, compact: true)
             var replacement: String?
+            // Part of an amount that didn't parse as a whole ("the hundred and
+            // forty-two pounds"): converting the rest would change its value.
+            if start > 0, joined(tokens, start - 1, start, in: text),
+               isScale(tokens[start - 1]) || (tokens[start - 1].word == "and" && start > 1 && isScale(tokens[start - 2])) {
+                index = max(index + 1, number.end)
+                continue
+            }
+            // Two pairs side by side are a year ("twenty twenty-seven") or something
+            // only the speaker can place, such as a time, so those stay as words.
+            if number.worded, number.fraction == nil, !number.negative, (10...99).contains(number.whole), number.end < tokens.count,
+               spaced(tokens, number.end, in: text), small[tokens[number.end].word] != nil,
+               let pair = parse(tokens, at: number.end, in: text), pair.fraction == nil, (10...99).contains(pair.whole) {
+                if [19, 20].contains(number.whole), isYear(tokens, start: start, end: pair.end, in: text) {
+                    edits.append((tokens[start].range.lowerBound..<tokens[pair.end - 1].range.upperBound, "\(number.whole)\(pair.whole)"))
+                }
+                index = pair.end
+                continue
+            }
+            // Three or more single digits in a row are read out, like a ticket number.
+            var spelled = start
+            while spelled < tokens.count, (small[tokens[spelled].word] ?? 10) < 10, spelled == start || spaced(tokens, spelled, in: text) { spelled += 1 }
+            // Not when the last one begins a larger number: "one two three point four".
+            let continues = spelled < tokens.count && joined(tokens, spelled - 1, spelled, in: text, compact: true)
+                && (tokens[spelled].word == "point" || isScale(tokens[spelled]) || small[tokens[spelled].word] != nil
+                    || pounds.contains(tokens[spelled].word) || pence.contains(tokens[spelled].word) || tokens[spelled].word.allSatisfy(\.isNumber))
+            if spelled - start >= 3, !continues {
+                let digits = tokens[start..<spelled].map { String(small[$0.word] ?? 0) }.joined()
+                edits.append((tokens[start].range.lowerBound..<tokens[spelled - 1].range.upperBound, digits))
+                index = spelled
+                continue
+            }
+            // "The thirty first of May" is a date: 31st. "Twenty first-class tickets"
+            // is a count, and "the twenty second timer" could be either, so it stays.
+            if end == start + 1, let tens = small[tokens[start].word], tens >= 20, end < tokens.count, let unit = ordinals[tokens[end].word],
+               joined(tokens, start, end, in: text) {
+                let previous = start > 0 ? tokens[start - 1].word : ""
+                let gap = end + 1 < tokens.count ? text[tokens[end].range.upperBound..<tokens[end + 1].range.lowerBound] : text[tokens[end].range.upperBound...]
+                let endsClause = end + 1 == tokens.count || gap.contains { ".,;:!?\n".contains($0) }
+                let named = end + 1 < tokens.count && gap == " " && (tokens[end + 1].word == "of" || months.contains(tokens[end + 1].word))
+                if named || (endsClause && !gap.contains("-")) {
+                    edits.append((tokens[start].range.lowerBound..<tokens[end].range.upperBound, "\(tens + unit.value)\(unit.suffix)"))
+                    index = end + 1
+                    continue
+                }
+                if previous == "the" || months.contains(previous) || !spaced(tokens, end, in: text) { index = end + 1; continue }
+            }
             if !foreignPrefix, prefix || (hasPounds && !isWeight(tokens, start: start, unit: end, in: text)) {
                 if hasPounds { end += 1 }
                 if end < tokens.count, tokens[end].word == "sterling", joined(tokens, end - 1, end, in: text) { end += 1 }
@@ -216,6 +268,30 @@ public enum DictatedNumberFormatter {
         return true
     }
 
+    /// "In twenty twenty-five we moved" is a year; "twenty twenty-five-millimetre
+    /// screws" and "in twenty twenty-five boxes" are counts.
+    private static func isYear(_ tokens: [Token], start: Int, end: Int, in text: String) -> Bool {
+        guard start > 0 else { return false }
+        let previous = tokens[start - 1].word
+        let named = ["the", "since", "year"].contains(previous) || months.contains(previous)
+        guard named || ["in", "by", "until", "till", "before", "after", "during", "from", "of", "early", "late", "mid"].contains(previous) else { return false }
+        guard end < tokens.count else { return true }
+        let gap = text[tokens[end - 1].range.upperBound..<tokens[end].range.lowerBound], next = tokens[end].word
+        if gap.contains(where: { ".,;:!?\n".contains($0) }) { return true }
+        guard gap == " " else { return false }
+        if ["i", "we", "you", "he", "she", "it", "they", "and", "but", "or", "when", "to", "is", "was", "will", "that", "as", "with", "on", "for"].contains(next) { return true }
+        let measures: Set = ["year", "month", "week", "day", "hour", "minute", "second", "metre", "meter", "millimetre", "millimeter", "centimetre", "centimeter",
+                             "inch", "foot", "mile", "mm", "cm", "pound", "pence", "euro", "dollar"]
+        return named && !next.hasSuffix("s") && !measures.contains(next) && !units.contains(next)
+    }
+
+    private static func isScale(_ token: Token) -> Bool { token.word == "hundred" || scales[token.word] != nil }
+
+    /// Only a space separates the token from the one before it.
+    private static func spaced(_ tokens: [Token], _ index: Int, in text: String) -> Bool {
+        text[tokens[index - 1].range.upperBound..<tokens[index].range.lowerBound] == " "
+    }
+
     private static func standalone(_ token: Token, in text: String) -> Bool {
         if token.range.lowerBound > text.startIndex {
             let before = text[text.index(before: token.range.lowerBound)]
@@ -266,14 +342,18 @@ public enum DictatedNumberFormatter {
     private static func isOrdinaryPhrase(_ tokens: [Token], start: Int, number: Number, in text: String) -> Bool {
         let previous = start > 0 ? tokens[start - 1].word : ""
         let next = number.end < tokens.count ? tokens[number.end].word : ""
-        if number.end == start + 1, tokens[start].word == "one" {
-            if ["the", "no", "any", "every"].contains(previous) || ["of", "another", "who", "that"].contains(next) { return true }
-            if number.end < tokens.count {
-                let gap = text[tokens[start].range.upperBound..<tokens[number.end].range.lowerBound]
-                if gap.contains("-"), ["off", "to", "on"].contains(next) { return true }
-            }
-            if next == "by", number.end + 1 < tokens.count, tokens[number.end + 1].word == "one" { return true }
-            if previous == "by", start >= 2, tokens[start - 2].word == "one" { return true }
+        if number.end == start + 1, number.whole < 10, small[tokens[start].word] != nil {
+            /// "One or two" and "two or three" are estimates, not figures.
+            func isSmall(_ index: Int) -> Bool { tokens.indices.contains(index) && (small[tokens[index].word] ?? 10) < 10 }
+            if next == "or" && isSmall(number.end + 1) || previous == "or" && isSmall(start - 2) { return true }
+            // "Fix this two." is a misheard "too", not a figure.
+            if number.whole == 2, ["this", "that", "it", "me", "him", "her", "them"].contains(previous),
+               number.end == tokens.count || ".,!?".contains(text[tokens[start].range.upperBound]) { return true }
+            // On its own "one" is nearly always a pronoun or an article ("another
+            // one", "one more thing"), so it is a figure only beside a unit or in a count.
+            // It is one in a range too: "between twelve and one", "ten to one".
+            let endsRange = ["and", "to"].contains(previous) && start >= 2 && (small[tokens[start - 2].word] ?? 0) > 1
+            if number.whole == 1 { return !endsRange && !units.contains(next) && !isSmall(number.end) && !isSmall(start - 1) }
         }
         if ["thanks", "thank"].contains(previous) { return true }
         if text[tokens[start].range].first?.isUppercase == true, number.end < tokens.count,

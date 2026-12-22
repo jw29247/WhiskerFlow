@@ -51,7 +51,8 @@ enum CleanupEvaluation {
                 let worker = CleanupWorker()
                 let before = footprint()
                 let start = ProcessInfo.processInfo.systemUptime
-                try await worker.prepare(model)
+                let shared = CleanupInstructions(variety: variety)
+                try await worker.prepare(model, instructions: shared)
                 let load = ProcessInfo.processInfo.systemUptime - start
                 var rows: [Row] = []
                 let transcription = TranscriptionService()
@@ -72,11 +73,13 @@ enum CleanupEvaluation {
                     do {
                         if let prompt = fixture.prompt {
                             candidate = try await worker.generatePrompt(prompt, model: model, tokenLimit: 500, seconds: 3)
-                            delivered = TranscriptCleanup.accepted(candidate, original: input, vocabulary: vocabulary) ?? input
+                            delivered = TranscriptCleanup.review(candidate, original: input, vocabulary: vocabulary).text
                             failure = nil
                         } else {
-                            let attempt = try await worker.cleanTranscript(input, model: model, seconds: input.count > 800 ? 8 : 3,
-                                                                           vocabulary: vocabulary, variety: variety)
+                            let instructions = vocabulary.rules.isEmpty ? shared
+                                : CleanupInstructions(vocabulary: vocabulary, learned: vocabulary, variety: variety)
+                            let attempt = try await worker.cleanTranscript(TranscriptCleanup.prepared(input), model: model, instructions: instructions,
+                                                                           seconds: 3, vocabulary: vocabulary)
                             candidate = attempt.candidate
                             delivered = attempt.text
                             failure = attempt.incomplete ? "incomplete" : nil
@@ -98,10 +101,10 @@ enum CleanupEvaluation {
                 let idleCPU = 100 * (cpuSeconds() - cpu) / (ProcessInfo.processInfo.systemUptime - idleStart)
                 let deadlineStart = ProcessInfo.processInfo.systemUptime
                 var deadlineStopped = false
-                do { _ = try await worker.generate(fixtures[0].input, model: model, seconds: 0.000001) }
+                do { _ = try await worker.rewrite(fixtures[0].input, model: model, instructions: shared, seconds: 0.000001) }
                 catch { deadlineStopped = true }
                 let deadlineSeconds = ProcessInfo.processInfo.systemUptime - deadlineStart
-                let cancelled = Task { try await worker.generate(fixtures[0].input, model: model, seconds: 8) }
+                let cancelled = Task { try await worker.rewrite(fixtures[0].input, model: model, instructions: shared, seconds: 8) }
                 cancelled.cancel()
                 var cancellationStopped = false
                 do { _ = try await cancelled.value }
@@ -113,7 +116,7 @@ enum CleanupEvaluation {
                 let reloadStart = ProcessInfo.processInfo.systemUptime
                 let reloadSeconds: Double?
                 do {
-                    try await worker.prepare(model)
+                    try await worker.prepare(model, instructions: shared)
                     reloadSeconds = ProcessInfo.processInfo.systemUptime - reloadStart
                 } catch {
                     // Preserve completed rows if current memory pressure prevents

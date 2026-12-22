@@ -13,7 +13,7 @@ struct CleanupResult: Sendable {
         case "cleaned": return "Cleaned up the transcript"
         case "partial": return "Cleaned up the transcript. Kept some wording to preserve your meaning."
         case "unchanged": return "Checked the transcript. No changes needed."
-        case "formatted": return "Formatted numbers. Kept the rest of the recognised wording."
+        case "formatted": return "Tidied numbers and hesitations. Kept the rest of the recognised wording."
         case "rejected": return "Kept the original because the proposed edit changed too much."
         case "cancelled": return "Cleanup was interrupted. Kept the original."
         case "too_long": return "Transcript exceeds the preview limit. Kept the original."
@@ -86,16 +86,18 @@ final class CleanupService {
         return CleanupWorker.isInstalled(model)
     }
 
-    func prewarm(_ model: CleanupModel, foreground: Bool = false) {
+    func prewarm(_ model: CleanupModel, instructions: @autoclosure () -> CleanupInstructions, foreground: Bool = false) {
         guard configuredModel == model, warmTask == nil, !running, canRun(model), installed(model) else { return }
         let identifier = configurationID
+        let instructions = instructions()
         needsShutdown = true
+        idleTask?.cancel()
         status = "Warming up"
         warmTask = Task { [weak self] in
             guard let self else { return }
             defer { self.warmTask = nil }
             do {
-                try await self.worker.prepare(model, foreground: foreground)
+                try await self.worker.prepare(model, instructions: instructions, foreground: foreground)
                 guard !Task.isCancelled, self.configurationID == identifier else { return }
                 if !self.running {
                     self.status = "Warm and ready"
@@ -103,15 +105,18 @@ final class CleanupService {
                 }
             } catch {
                 guard self.configurationID == identifier else { return }
+                if !self.running { self.scheduleSleep(model, prewarming: true) }
                 self.status = CleanupWorker.memoryPressure == 2 ? "Ready on next dictation. Background warming is paused."
                     : "Model couldn't load. Dictation still works."
             }
         }
     }
 
+    /// `instructions` must be the ones the model was warmed with, or this
+    /// dictation pays for reading them again.
     func clean(_ raw: String, model: CleanupModel, vocabulary: Vocabulary = Vocabulary(),
-               variety: CleanupEnglishVariety = .british) async -> CleanupResult {
-        let original = configuredModel == model ? DictatedNumberFormatter.format(raw) : raw
+               instructions: CleanupInstructions = CleanupInstructions(), language: String? = nil) async -> CleanupResult {
+        let original = configuredModel == model ? TranscriptCleanup.prepared(raw, language: language) : raw
         guard configuredModel == model, !running, !downloading, canRun(model), installed(model),
               !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               original.count <= TranscriptCleanup.maximumCharacters else {
@@ -122,13 +127,16 @@ final class CleanupService {
             logger.info("Cleanup skipped", metadata: ["event": "cleanup_finished", "cleanup_outcome": "\(outcome)"])
             return result
         }
+        guard TranscriptCleanup.isWorthChecking(original) else {
+            return CleanupResult(text: original, outcome: original != raw ? "formatted" : "unchanged")
+        }
         running = true
         needsShutdown = true
         idleTask?.cancel()
         status = "Cleaning up"
         let identifier = configurationID
         let started = ProcessInfo.processInfo.systemUptime
-        let result = await runCleanup(original, raw: raw, model: model, vocabulary: vocabulary, variety: variety,
+        let result = await runCleanup(original, raw: raw, model: model, vocabulary: vocabulary, instructions: instructions,
                                       identifier: identifier, started: started)
         running = false
         lastRun = result.summary
@@ -142,24 +150,26 @@ final class CleanupService {
     }
 
     private func runCleanup(_ original: String, raw: String, model: CleanupModel, vocabulary: Vocabulary,
-                            variety: CleanupEnglishVariety, identifier: UUID, started: TimeInterval) async -> CleanupResult {
+                            instructions: CleanupInstructions, identifier: UUID, started: TimeInterval) async -> CleanupResult {
         var outcome = "failed"
         defer {
             logger.info("Cleanup finished", metadata: ["event": "cleanup_finished", "cleanup_outcome": "\(outcome)", "elapsed_ms": "\((ProcessInfo.processInfo.systemUptime - started) * 1000)"])
         }
         do {
             let worker = self.worker
-            let seconds: TimeInterval = original.count > 800 ? 8 : 3
-            let attempt = try await withAbandoningDeadline(seconds: seconds) {
-                try await worker.cleanTranscript(original, model: model, seconds: seconds, vocabulary: vocabulary, variety: variety)
+            let seconds = TranscriptCleanup.timeBudget(for: original)
+            // The worker stops itself at the budget and returns what it finished;
+            // the outer deadline only covers a model that is still loading.
+            let attempt = try await withAbandoningDeadline(seconds: seconds + 0.15) {
+                try await worker.cleanTranscript(original, model: model, instructions: instructions, seconds: seconds, vocabulary: vocabulary)
             }
             guard configurationID == identifier, !Task.isCancelled else {
                 outcome = "cancelled"
                 return CleanupResult(text: original, outcome: original != raw ? "formatted" : outcome)
             }
             let text = attempt.text
-            outcome = text == raw ? (attempt.rejectedSegments > 0 ? "rejected" : "unchanged")
-                : (attempt.rejectedSegments > 0 ? "partial" : "cleaned")
+            outcome = text == raw ? (attempt.rejectedEdits > 0 ? "rejected" : "unchanged")
+                : (attempt.rejectedEdits > 0 ? "partial" : "cleaned")
             if text == raw && attempt.incomplete { outcome = "fallback" }
             return CleanupResult(text: text, outcome: outcome)
         } catch {

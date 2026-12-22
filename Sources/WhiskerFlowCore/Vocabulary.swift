@@ -48,6 +48,13 @@ public struct VocabularyRule: Codable, Equatable, Hashable, Identifiable, Sendab
         return first.uppercased() + replacement.dropFirst()
     }
 
+    /// The heard side is the written name with spaces in it: "click up" for "ClickUp".
+    public var onlyJoinsWords: Bool {
+        func letters(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+        return find.contains(" ") && !replaceWith.contains(" ") && replaceWith.dropFirst().contains(where: \.isUppercase)
+            && letters(find) == letters(replaceWith)
+    }
+
     /// Every distinct string this rule can insert into a transcript. Exposed so a
     /// glossary lint can reason about rules cascading into each other without
     /// re-deriving how a replacement is built.
